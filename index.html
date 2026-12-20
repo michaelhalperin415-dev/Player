@@ -9,14 +9,21 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
   body { background: #000; color: #fff; font-family: -apple-system, sans-serif; height: 100dvh; overflow: hidden; }
-  #home { height: 100dvh; overflow-y: auto; padding: calc(env(safe-area-inset-top, 20px) + 16px) 20px 40px; display: flex; flex-direction: column; gap: 16px; }
-  .header { display: flex; justify-content: space-between; align-items: center; }
-  .btn { background: #0a84ff; color: #fff; border: none; padding: 12px 18px; border-radius: 12px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .screen { height: 100dvh; overflow-y: auto; padding: calc(env(safe-area-inset-top, 20px) + 16px) 16px 40px; display: flex; flex-direction: column; gap: 16px; }
+  .header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .btn { background: #0a84ff; color: #fff; border: none; padding: 10px 16px; border-radius: 12px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .btn-gray { background: #2c2c2e; color: #fff; }
   .btn-red { background: #ff453a; padding: 8px 12px; font-size: 13px; }
   .folder-card { background: #1c1c1e; padding: 16px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; }
   .folder-info { flex: 1; cursor: pointer; }
   .folder-name { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
   .folder-count { font-size: 13px; color: #8e8e93; }
+  #grid-view { display: none; padding-left: 2px; padding-right: 2px; }
+  #grid-view .header { padding: 0 14px; }
+  #thumb-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+  .thumb-item { position: relative; aspect-ratio: 1 / 1; background: #1c1c1e; overflow: hidden; cursor: pointer; }
+  .thumb-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb-badge { position: absolute; bottom: 5px; right: 6px; background: rgba(0,0,0,0.65); padding: 2px 6px; border-radius: 6px; font-size: 11px; font-weight: 600; }
   #player-wrap { display: none; position: fixed; inset: 0; background: #000; z-index: 100; touch-action: none; }
   video { width: 100%; height: 100%; object-fit: contain; background: #000; }
   #top-bar { position: absolute; top: calc(env(safe-area-inset-top, 16px) + 8px); left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; z-index: 10; transition: opacity 0.25s; }
@@ -29,19 +36,28 @@
 </head>
 <body>
 
-<div id="home">
+<div id="home" class="screen">
   <div class="header">
     <h2>Saved Folders</h2>
     <button class="btn" onclick="createFolder()">+ Add Folder</button>
   </div>
-  <p style="color:#8e8e93; font-size:13px;">Videos stay saved permanently inside this app. Tap a folder to play.</p>
+  <p style="color:#8e8e93; font-size:13px;">Tap a folder to browse video previews.</p>
   <div id="folder-list"></div>
   <input type="file" id="picker" multiple accept="video/*">
 </div>
 
+<div id="grid-view" class="screen">
+  <div class="header">
+    <button class="btn btn-gray" onclick="backToFolders()">‹ Folders</button>
+    <h3 id="grid-title" style="flex:1; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Folder</h3>
+    <button class="btn" onclick="addMore(activeFolder)">+ Add</button>
+  </div>
+  <div id="thumb-grid"></div>
+</div>
+
 <div id="player-wrap">
   <div id="top-bar">
-    <button class="pill" onclick="closePlayer()">✕ Folders</button>
+    <button class="pill" onclick="closePlayer()">✕ Grid</button>
     <span class="pill" id="counter">1 / 1</span>
     <button class="pill" onclick="toggleClean()">Full Screen</button>
   </div>
@@ -51,8 +67,7 @@
     <button onclick="nextVid()">Next ▶</button>
   </div>
 </div>
-
-<script>
+ <script>
   let db, activeFolder = '', currentList = [], idx = 0, startX = 0, startY = 0;
   const req = indexedDB.open('PrivateVideoVault', 1);
   req.onupgradeneeded = e => {
@@ -77,19 +92,19 @@
     files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     const tx = db.transaction('videos', 'readwrite');
     const store = tx.objectStore('videos');
-    for (const f of files) {
-      store.add({ folder: activeFolder, name: f.name, blob: f });
-    }
-    tx.oncomplete = () => { e.target.value = ''; renderFolders(); };
+    for (const f of files) { store.add({ folder: activeFolder, name: f.name, blob: f }); }
+    tx.oncomplete = () => {
+      e.target.value = '';
+      renderFolders();
+      if (document.getElementById('grid-view').style.display === 'flex') openFolder(activeFolder);
+    };
   });
 
   function renderFolders() {
     const tx = db.transaction('videos', 'readonly');
-    const store = tx.objectStore('videos');
-    const allReq = store.getAll();
-    allReq.onsuccess = () => {
+    tx.objectStore('videos').getAll().onsuccess = e => {
       const counts = {};
-      allReq.result.forEach(item => { counts[item.folder] = (counts[item.folder] || 0) + 1; });
+      e.target.result.forEach(item => { counts[item.folder] = (counts[item.folder] || 0) + 1; });
       const list = document.getElementById('folder-list');
       list.innerHTML = '';
       const names = Object.keys(counts);
@@ -100,15 +115,7 @@
       names.forEach(name => {
         const card = document.createElement('div');
         card.className = 'folder-card';
-        card.innerHTML = `
-          <div class="folder-info" onclick="openFolder('${name.replace(/'/g, "\\'")}')">
-            <div class="folder-name">${name}</div>
-            <div class="folder-count">${counts[name]} videos</div>
-          </div>
-          <div style="display:flex; gap:8px;">
-            <button class="btn" style="padding:8px 12px; font-size:13px;" onclick="addMore('${name.replace(/'/g, "\\'")}')">+ Add</button>
-            <button class="btn btn-red" onclick="deleteFolder('${name.replace(/'/g, "\\'")}')">Delete</button>
-          </div>`;
+        card.innerHTML = `<div class="folder-info" onclick="openFolder('${name.replace(/'/g, "\\'")}')"><div class="folder-name">${name}</div><div class="folder-count">${counts[name]} videos</div></div><div style="display:flex; gap:8px;"><button class="btn" style="padding:8px 12px; font-size:13px;" onclick="addMore('${name.replace(/'/g, "\\'")}')">+ Add</button><button class="btn btn-red" onclick="deleteFolder('${name.replace(/'/g, "\\'")}')">Delete</button></div>`;
         list.appendChild(card);
       });
     };
@@ -119,9 +126,7 @@
   function deleteFolder(name) {
     if (!confirm(`Delete "${name}" and all its videos from this player?`)) return;
     const tx = db.transaction('videos', 'readwrite');
-    const store = tx.objectStore('videos');
-    const index = store.index('folder');
-    index.openCursor(IDBKeyRange.only(name)).onsuccess = e => {
+    tx.objectStore('videos').index('folder').openCursor(IDBKeyRange.only(name)).onsuccess = e => {
       const cursor = e.target.result;
       if (cursor) { cursor.delete(); cursor.continue(); }
     };
@@ -129,18 +134,71 @@
   }
 
   function openFolder(name) {
+    activeFolder = name;
     const tx = db.transaction('videos', 'readonly');
-    const index = tx.objectStore('videos').index('folder');
-    index.getAll(IDBKeyRange.only(name)).onsuccess = e => {
+    tx.objectStore('videos').index('folder').getAll(IDBKeyRange.only(name)).onsuccess = e => {
       currentList = e.target.result;
       if (!currentList.length) return;
-      idx = 0;
       document.getElementById('home').style.display = 'none';
-      const wrap = document.getElementById('player-wrap');
-      wrap.style.display = 'block';
-      wrap.classList.add('clean-mode');
-      loadVid();
+      document.getElementById('grid-view').style.display = 'flex';
+      document.getElementById('grid-title').textContent = name;
+      renderGrid();
     };
+  }
+
+  function renderGrid() {
+    const grid = document.getElementById('thumb-grid');
+    grid.innerHTML = '';
+    currentList.forEach((item, i) => {
+      const cell = document.createElement('div');
+      cell.className = 'thumb-item';
+      cell.onclick = () => startPlayerAt(i);
+      const img = document.createElement('img');
+      const badge = document.createElement('span');
+      badge.className = 'thumb-badge';
+      badge.textContent = i + 1;
+      cell.appendChild(img);
+      cell.appendChild(badge);
+      grid.appendChild(cell);
+      makeThumbnail(item.blob, img, badge);
+    });
+  }
+
+  function makeThumbnail(blob, imgEl, badgeEl) {
+    const v = document.createElement('video');
+    v.preload = 'metadata'; v.muted = true; v.playsInline = true;
+    const url = URL.createObjectURL(blob);
+    v.src = url;
+    v.onloadeddata = () => {
+      if (v.duration && isFinite(v.duration)) {
+        badgeEl.textContent = `${Math.floor(v.duration / 60)}:${Math.floor(v.duration % 60).toString().padStart(2, '0')}`;
+      }
+      v.currentTime = Math.min(0.2, v.duration || 0);
+    };
+    v.onseeked = () => {
+      const c = document.createElement('canvas');
+      c.width = 240; c.height = 240;
+      const vw = v.videoWidth || 240, vh = v.videoHeight || 240;
+      const s = Math.max(240 / vw, 240 / vh);
+      c.getContext('2d').drawImage(v, (240 - vw * s) / 2, (240 - vh * s) / 2, vw * s, vh * s);
+      imgEl.src = c.toDataURL('image/jpeg', 0.7);
+      URL.revokeObjectURL(url); v.remove();
+    };
+  }
+
+  function backToFolders() {
+    document.getElementById('thumb-grid').innerHTML = '';
+    document.getElementById('grid-view').style.display = 'none';
+    document.getElementById('home').style.display = 'flex';
+    renderFolders();
+  }
+
+  function startPlayerAt(i) {
+    idx = i;
+    document.getElementById('grid-view').style.display = 'none';
+    const w = document.getElementById('player-wrap');
+    w.style.display = 'block'; w.classList.add('clean-mode');
+    loadVid();
   }
 
   function loadVid() {
@@ -153,10 +211,9 @@
 
   function closePlayer() {
     const vid = document.getElementById('vid');
-    vid.pause();
-    if (vid.src) URL.revokeObjectURL(vid.src);
+    vid.pause(); if (vid.src) URL.revokeObjectURL(vid.src);
     document.getElementById('player-wrap').style.display = 'none';
-    document.getElementById('home').style.display = 'flex';
+    document.getElementById('grid-view').style.display = 'flex';
   }
 
   function nextVid() { idx = (idx + 1) % currentList.length; loadVid(); }
@@ -166,11 +223,8 @@
   const wrap = document.getElementById('player-wrap');
   wrap.addEventListener('touchstart', e => { startX = e.touches[0].clientX; startY = e.touches[0].clientY; }, { passive: true });
   wrap.addEventListener('touchend', e => {
-    const dx = startX - e.changedTouches[0].clientX;
-    const dy = startY - e.changedTouches[0].clientY;
-    if (Math.abs(dx) > 50 || Math.abs(dy) > 50) {
-      Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? nextVid() : prevVid()) : (dy > 0 ? nextVid() : prevVid());
-    }
+    const dx = startX - e.changedTouches[0].clientX, dy = startY - e.changedTouches[0].clientY;
+    if (Math.abs(dx) > 50 || Math.abs(dy) > 50) Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? nextVid() : prevVid()) : (dy > 0 ? nextVid() : prevVid());
   }, { passive: true });
 </script>
 </body>
