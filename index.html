@@ -394,7 +394,7 @@
       grid.appendChild(cell);
     });
   }
-  function backToFolders() {
+    function backToFolders() {
     document.getElementById('thumb-grid').innerHTML = '';
     document.getElementById('grid-view').style.display = 'none';
     document.getElementById('home').style.display = 'flex';
@@ -412,37 +412,86 @@
     });
   }
 
-  function loadSlots() {
-    clearSlots();
-    const len = currentList.length;
-    const map = { prev: (idx - 1 + len) % len, curr: idx, next: (idx + 1) % len };
-    ['prev', 'curr', 'next'].forEach(k => {
-      const item = currentList[map[k]];
-      const v = document.getElementById('vid-' + k);
-      const im = document.getElementById('img-' + k);
-      urls[k] = URL.createObjectURL(item.blob);
-      if (isImg(item)) {
-        v.style.display = 'none';
-        im.style.display = 'block';
-        im.src = urls[k];
+  function fillSlot(k, item, isCenter) {
+    const v = document.getElementById('vid-' + k);
+    const im = document.getElementById('img-' + k);
+    if (urls[k]) { URL.revokeObjectURL(urls[k]); urls[k] = ''; }
+    urls[k] = URL.createObjectURL(item.blob);
+    if (isImg(item)) {
+      v.pause(); v.removeAttribute('src'); v.style.display = 'none';
+      im.style.display = 'block';
+      im.src = urls[k];
+    } else {
+      im.removeAttribute('src'); im.style.display = 'none';
+      v.style.display = 'block';
+      v.src = urls[k];
+      if (isCenter) {
+        v.muted = false;
+        v.play().catch(() => {});
       } else {
-        im.style.display = 'none';
-        v.style.display = 'block';
-        v.src = urls[k];
-        if (k === 'curr') {
-          v.muted = false;
-          v.play().catch(() => {});
-        } else {
-          v.muted = true;
-          v.currentTime = 0.05;
-        }
+        v.muted = true;
+        v.currentTime = 0.05;
       }
-    });
+    }
+  }
+
+  function loadSlots() {
+    const len = currentList.length;
+    fillSlot('prev', currentList[(idx - 1 + len) % len], false);
+    fillSlot('curr', currentList[idx], true);
+    fillSlot('next', currentList[(idx + 1) % len], false);
     const track = document.getElementById('carousel');
     track.style.transition = 'none';
     track.style.transform = 'translate3d(-100vw, 0, 0) scale(1)';
     track.style.opacity = '1';
     document.getElementById('counter').textContent = `${idx + 1} / ${len}`;
+  }
+
+  function shiftSlots(dir) {
+    const len = currentList.length;
+    const track = document.getElementById('carousel');
+    const keepKey = dir > 0 ? 'next' : 'prev';
+    const dropKey = dir > 0 ? 'prev' : 'next';
+
+    const vCurr = document.getElementById('vid-curr');
+    const imCurr = document.getElementById('img-curr');
+    const vKeep = document.getElementById('vid-' + keepKey);
+    const imKeep = document.getElementById('img-' + keepKey);
+    const vDrop = document.getElementById('vid-' + dropKey);
+    const imDrop = document.getElementById('img-' + dropKey);
+
+    vCurr.pause();
+    if (urls[dropKey]) { URL.revokeObjectURL(urls[dropKey]); urls[dropKey] = ''; }
+
+    // Move old center into the trailing side slot
+    urls[dropKey] = urls.curr;
+    if (isImg(currentList[(idx - dir + len) % len])) {
+      vDrop.style.display = 'none'; imDrop.style.display = 'block'; imDrop.src = imCurr.src;
+    } else {
+      imDrop.style.display = 'none'; vDrop.style.display = 'block'; vDrop.src = vCurr.src;
+      vDrop.muted = true; vDrop.currentTime = 0.05;
+    }
+
+    // Move incoming slide into center without reloading its media
+    urls.curr = urls[keepKey];
+    if (isImg(currentList[idx])) {
+      vCurr.style.display = 'none'; imCurr.style.display = 'block'; imCurr.src = imKeep.src;
+    } else {
+      imCurr.style.display = 'none'; vCurr.style.display = 'block'; vCurr.src = vKeep.src;
+      vCurr.currentTime = vKeep.currentTime;
+      vCurr.muted = false;
+      vCurr.play().catch(() => {});
+    }
+
+    // Snap track back to center before loading the new far slot
+    track.style.transition = 'none';
+    track.style.transform = 'translate3d(-100vw, 0, 0) scale(1)';
+    document.getElementById('counter').textContent = `${idx + 1} / ${len}`;
+
+    // Preload only the new far-side slot
+    urls[keepKey] = '';
+    const newFarIdx = (idx + dir + len) % len;
+    fillSlot(keepKey, currentList[newFarIdx], false);
   }
 
   function startPlayerAt(i) {
@@ -498,7 +547,7 @@
     track.style.transform = `translate3d(${targetVW}vw, 0, 0)`;
     setTimeout(() => {
       idx = targetIdx;
-      loadSlots();
+      shiftSlots(dir);
       animating = false;
     }, 255);
   }
@@ -555,4 +604,6 @@
   }, { passive: true });
 </script>
 </body>
+</html>
+
 </html>
