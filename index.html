@@ -67,8 +67,8 @@
     <button onclick="nextVid()">Next ▶</button>
   </div>
 </div>
- <script>
-  let db, activeFolder = '', currentList = [], idx = 0, startX = 0, startY = 0;
+<script>
+  let db, activeFolder = '', currentList = [], idx = 0, startX = 0, startY = 0, thumbUrls = [];
   const req = indexedDB.open('PrivateVideoVault', 1);
   req.onupgradeneeded = e => {
     const d = e.target.result;
@@ -146,47 +146,43 @@
     };
   }
 
+  function clearThumbs() {
+    thumbUrls.forEach(u => URL.revokeObjectURL(u));
+    thumbUrls = [];
+  }
+
   function renderGrid() {
+    clearThumbs();
     const grid = document.getElementById('thumb-grid');
     grid.innerHTML = '';
     currentList.forEach((item, i) => {
       const cell = document.createElement('div');
       cell.className = 'thumb-item';
       cell.onclick = () => startPlayerAt(i);
-      const img = document.createElement('img');
+      const v = document.createElement('video');
+      v.muted = true;
+      v.playsInline = true;
+      v.preload = 'metadata';
+      v.style.cssText = 'width:100%; height:100%; object-fit:cover; pointer-events:none; display:block;';
+      const url = URL.createObjectURL(item.blob);
+      thumbUrls.push(url);
+      v.src = url + '#t=0.1';
       const badge = document.createElement('span');
       badge.className = 'thumb-badge';
       badge.textContent = i + 1;
-      cell.appendChild(img);
+      v.onloadedmetadata = () => {
+        if (v.duration && isFinite(v.duration)) {
+          badge.textContent = `${Math.floor(v.duration / 60)}:${Math.floor(v.duration % 60).toString().padStart(2, '0')}`;
+        }
+      };
+      cell.appendChild(v);
       cell.appendChild(badge);
       grid.appendChild(cell);
-      makeThumbnail(item.blob, img, badge);
     });
   }
 
-  function makeThumbnail(blob, imgEl, badgeEl) {
-    const v = document.createElement('video');
-    v.preload = 'metadata'; v.muted = true; v.playsInline = true;
-    const url = URL.createObjectURL(blob);
-    v.src = url;
-    v.onloadeddata = () => {
-      if (v.duration && isFinite(v.duration)) {
-        badgeEl.textContent = `${Math.floor(v.duration / 60)}:${Math.floor(v.duration % 60).toString().padStart(2, '0')}`;
-      }
-      v.currentTime = Math.min(0.2, v.duration || 0);
-    };
-    v.onseeked = () => {
-      const c = document.createElement('canvas');
-      c.width = 240; c.height = 240;
-      const vw = v.videoWidth || 240, vh = v.videoHeight || 240;
-      const s = Math.max(240 / vw, 240 / vh);
-      c.getContext('2d').drawImage(v, (240 - vw * s) / 2, (240 - vh * s) / 2, vw * s, vh * s);
-      imgEl.src = c.toDataURL('image/jpeg', 0.7);
-      URL.revokeObjectURL(url); v.remove();
-    };
-  }
-
   function backToFolders() {
+    clearThumbs();
     document.getElementById('thumb-grid').innerHTML = '';
     document.getElementById('grid-view').style.display = 'none';
     document.getElementById('home').style.display = 'flex';
@@ -196,8 +192,8 @@
   function startPlayerAt(i) {
     idx = i;
     document.getElementById('grid-view').style.display = 'none';
-    const w = document.getElementById('player-wrap');
-    w.style.display = 'block'; w.classList.add('clean-mode');
+    const wrap = document.getElementById('player-wrap');
+    wrap.style.display = 'block'; wrap.classList.add('clean-mode');
     loadVid();
   }
 
