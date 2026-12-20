@@ -91,9 +91,9 @@
     </div>
   </div>
   <div id="carousel" onclick="toggleClean()">
-    <div class="slide"><video id="vid-prev" loop playsinline muted preload="auto"></video><img id="img-prev" style="display:none;"></div>
-    <div class="slide"><video id="vid-curr" loop playsinline preload="auto"></video><img id="img-curr" style="display:none;"></div>
-    <div class="slide"><video id="vid-next" loop playsinline muted preload="auto"></video><img id="img-next" style="display:none;"></div>
+    <div class="slide"><video loop playsinline muted preload="auto"></video><img style="display:none;"></div>
+    <div class="slide"><video loop playsinline preload="auto"></video><img style="display:none;"></div>
+    <div class="slide"><video loop playsinline muted preload="auto"></video><img style="display:none;"></div>
   </div>
   <div id="controls">
     <button onclick="animateSwitch(-1)">◀ Prev</button>
@@ -204,11 +204,15 @@
   async function importFileObjects(fileObjs, folderName) {
     const status = document.createElement('div');
     status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; z-index:999; font-size:18px; font-weight:600;';
+    status.textContent = `Saving ${fileObjs.length} items...`;
     document.body.appendChild(status);
     let nextOrd = currentList.length ? Math.max(...currentList.map(x => x.ord ?? x.id)) + 1 : Date.now();
     for (let i = 0; i < fileObjs.length; i++) {
-      status.textContent = `Importing ${i + 1} / ${fileObjs.length}...`;
-      const { thumb, dur } = await captureFrame(fileObjs[i].blob);
+      let thumb = '', dur = '';
+      if (fileObjs[i].type && fileObjs[i].type.startsWith('image/')) {
+        const res = await capturePhotoThumb(fileObjs[i].blob);
+        thumb = res.thumb;
+      }
       await new Promise((res) => {
         const tx = db.transaction('videos', 'readwrite');
         tx.objectStore('videos').add({ folder: folderName, name: fileObjs[i].name, type: fileObjs[i].type, blob: fileObjs[i].blob, thumb, dur, ord: nextOrd++, fav: false });
@@ -219,7 +223,6 @@
     renderFolders();
     if (document.getElementById('grid-view').style.display === 'flex') openFolder(folderName);
   }
-
   document.getElementById('picker').addEventListener('change', async (e) => {
     const files = Array.from(e.target.files).filter(f => f.type.startsWith('video/') || f.type.startsWith('image/'));
     if (!files.length) return;
@@ -229,7 +232,7 @@
   });
 
   document.getElementById('zip-picker').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files.item(0);
     if (!file) return;
     if (typeof JSZip === 'undefined') { alert('Connect to internet once to load the ZIP tool.'); return; }
     const defaultName = file.name.replace(/_backup\.zip$/i, '').replace(/\.zip$/i, '');
@@ -286,6 +289,7 @@
       });
     };
   }
+
   function openFolderMenu(name) {
     openSheet(name, [
       { label: 'Rename Folder', action: () => renameFolder(name) },
@@ -293,7 +297,6 @@
       { label: 'Delete Folder', danger: true, action: () => deleteFolder(name) }
     ]);
   }
-
   function renameFolder(oldName) {
     const newName = prompt('Rename folder:', oldName);
     if (!newName || !newName.trim() || newName.trim() === oldName) return;
@@ -355,11 +358,38 @@
     };
     tx.oncomplete = () => renderFolders();
   }
+
+  let thumbQueue = [], thumbBusy = false;
+
+  function queueAutoThumb(item, imgEl, badgeEl) {
+    thumbQueue.push({ item, imgEl, badgeEl });
+    if (!thumbBusy) processThumbQueue();
+  }
+
+  async function processThumbQueue() {
+    thumbBusy = true;
+    while (thumbQueue.length) {
+      if (document.getElementById('grid-view').style.display !== 'flex') { thumbQueue = []; break; }
+      const { item, imgEl, badgeEl } = thumbQueue.shift();
+      if (item.thumb) continue;
+      const { thumb, dur } = await captureFrame(item.blob);
+      if (thumb) {
+        item.thumb = thumb;
+        item.dur = dur;
+        if (imgEl && imgEl.isConnected) imgEl.src = thumb;
+        if (badgeEl && badgeEl.isConnected && dur) badgeEl.textContent = dur;
+        const tx = db.transaction('videos', 'readwrite');
+        tx.objectStore('videos').put(item);
+      }
+    }
+    thumbBusy = false;
+  }
   function openFolder(name) {
     activeFolder = name;
     mode = 'view';
     selectedIds.clear();
     moveFromIdx = null;
+    thumbQueue = [];
     const tx = db.transaction('videos', 'readonly');
     const store = tx.objectStore('videos');
     const reqItems = name === '__FAVORITES__' ? store.getAll() : store.index('folder').getAll(IDBKeyRange.only(name));
@@ -463,7 +493,11 @@
   function saveOrder() {
     const tx = db.transaction('videos', 'readwrite');
     const store = tx.objectStore('videos');
-    currentList.forEach((item, index) => { item.ord = index + 1; store.put(item); });
+    currentList.forEach((item, index) => {
+      const updated = Object.assign({}, item, { ord: index + 1 });
+      currentList[index] = updated;
+      store.put(updated);
+    });
   }
 
   function deleteSelected() {
@@ -478,6 +512,7 @@
     const grid = document.getElementById('thumb-grid');
     grid.innerHTML = '';
     renderedCount = 0;
+    thumbQueue = [];
     document.getElementById('grid-view').scrollTop = 0;
     appendGridBatch(45);
   }
@@ -508,26 +543,30 @@
           }
         } else { startPlayerAt(i); }
       };
-      if (item.thumb) {
-        const img = document.createElement('img');
-        img.src = item.thumb;
-        if (isSel || isMoveFrom) img.style.opacity = '0.55';
-        cell.appendChild(img);
-      }
+
+      const img = document.createElement('img');
+      if (item.thumb) img.src = item.thumb;
+      if (isSel || isMoveFrom) img.style.opacity = '0.55';
+      cell.appendChild(img);
+
       if (item.fav && activeFolder !== '__FAVORITES__') {
         const heart = document.createElement('span');
         heart.className = 'fav-dot';
         heart.textContent = '❤️';
         cell.appendChild(heart);
       }
+
+      let badge = null;
       if (mode === 'reorder' || isSel || !isImg(item)) {
-        const badge = document.createElement('span');
+        badge = document.createElement('span');
         badge.className = 'thumb-badge';
         if (mode === 'reorder') { badge.textContent = `#${i + 1}`; if (isMoveFrom) badge.style.background = '#0a84ff'; }
         else if (isSel) { badge.textContent = '✓'; badge.style.background = '#ff453a'; }
         else { badge.textContent = item.dur || (i + 1); }
         cell.appendChild(badge);
       }
+
+      if (!item.thumb) queueAutoThumb(item, img, badge);
       grid.appendChild(cell);
     }
     renderedCount = end;
@@ -546,26 +585,27 @@
     }
   }, { passive: true });
   function backToFolders() {
+    thumbQueue = [];
     document.getElementById('thumb-grid').innerHTML = '';
     document.getElementById('grid-view').style.display = 'none';
     document.getElementById('home').style.display = 'flex';
     renderFolders();
   }
 
-  function getSlides() {
-    return Array.from(document.getElementById('carousel').children);
-  }
+  function getPrevSlide() { return document.getElementById('carousel').firstElementChild; }
+  function getCurrSlide() { return document.getElementById('carousel').children.item(1); }
+  function getNextSlide() { return document.getElementById('carousel').lastElementChild; }
 
   function resetZoom() {
     imgScale = 1; baseScale = 1; panX = 0; panY = 0; lastPanX = 0; lastPanY = 0;
-    getSlides().forEach(s => {
+    [getPrevSlide(), getCurrSlide(), getNextSlide()].forEach(s => {
       const im = s.querySelector('img');
       if (im) im.style.transform = 'translate3d(0,0,0) scale(1)';
     });
   }
 
   function clearSlots() {
-    getSlides().forEach(slide => {
+    [getPrevSlide(), getCurrSlide(), getNextSlide()].forEach(slide => {
       const v = slide.querySelector('video');
       const im = slide.querySelector('img');
       v.pause();
@@ -612,10 +652,9 @@
   function loadSlots() {
     resetZoom();
     const len = currentList.length;
-    const slides = getSlides();
-    fillSlide(slides[0], currentList[(idx - 1 + len) % len], false);
-    fillSlide(slides[1], currentList[idx], true);
-    fillSlide(slides[2], currentList[(idx + 1) % len], false);
+    fillSlide(getPrevSlide(), currentList[(idx - 1 + len) % len], false);
+    fillSlide(getCurrSlide(), currentList[idx], true);
+    fillSlide(getNextSlide(), currentList[(idx + 1) % len], false);
     const track = document.getElementById('carousel');
     track.style.transition = 'none';
     track.style.transform = 'translate3d(-100vw, 0, 0) scale(1)';
@@ -627,26 +666,25 @@
     resetZoom();
     const len = currentList.length;
     const track = document.getElementById('carousel');
-    const slides = getSlides();
-    slides[1].querySelector('video').pause();
-    slides[1].querySelector('video').muted = true;
+    const oldCenterVid = getCurrSlide().querySelector('video');
+    oldCenterVid.pause();
+    oldCenterVid.muted = true;
 
-    if (dir > 0) track.appendChild(slides[0]);
-    else track.insertBefore(slides[2], slides[0]);
+    if (dir > 0) track.appendChild(getPrevSlide());
+    else track.insertBefore(getNextSlide(), getPrevSlide());
 
     track.style.transition = 'none';
     track.style.transform = 'translate3d(-100vw, 0, 0) scale(1)';
     updatePlayerBadges();
 
-    const updated = getSlides();
     if (!isImg(currentList[idx])) {
-      const centerVid = updated[1].querySelector('video');
+      const centerVid = getCurrSlide().querySelector('video');
       centerVid.muted = isMuted;
       centerVid.playbackRate = speeds[speedIdx];
       centerVid.play().catch(() => {});
     }
 
-    const newFarSlide = dir > 0 ? updated[2] : updated[0];
+    const newFarSlide = dir > 0 ? getNextSlide() : getPrevSlide();
     const newFarIdx = (idx + dir + len) % len;
     fillSlide(newFarSlide, currentList[newFarIdx], false);
   }
@@ -673,14 +711,14 @@
     speedIdx = (speedIdx + 1) % speeds.length;
     const rate = speeds[speedIdx];
     document.getElementById('speed-btn').textContent = `${rate}x`;
-    const centerVid = getSlides()[1]?.querySelector('video');
+    const centerVid = getCurrSlide().querySelector('video');
     if (centerVid) centerVid.playbackRate = rate;
   }
 
   function toggleMute() {
     isMuted = !isMuted;
     document.getElementById('mute-btn').textContent = isMuted ? '🔇' : '🔊';
-    const centerVid = getSlides()[1]?.querySelector('video');
+    const centerVid = getCurrSlide().querySelector('video');
     if (centerVid) centerVid.muted = isMuted;
   }
 
@@ -719,11 +757,10 @@
     if (animating) return;
     animating = true;
     const track = document.getElementById('carousel');
-    const slides = getSlides();
     const targetVW = dir > 0 ? -200 : 0;
     const targetIdx = (idx + dir + currentList.length) % currentList.length;
     if (!isImg(currentList[targetIdx])) {
-      const incomingSlide = dir > 0 ? slides[2] : slides[0];
+      const incomingSlide = dir > 0 ? getNextSlide() : getPrevSlide();
       incomingSlide.querySelector('video').play().catch(() => {});
     }
     track.style.transition = 'transform 0.25s cubic-bezier(0.25, 1, 0.5, 1)';
@@ -740,7 +777,8 @@
   }
 
   function getDist(t) {
-    return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const a = t.item(0), b = t.item(1);
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
   }
 
   const wrap = document.getElementById('player-wrap');
@@ -754,8 +792,9 @@
       baseScale = imgScale;
       return;
     }
-    startX = e.touches[0].clientX;
-    startY = e.touches[0].clientY;
+    const t = e.touches.item(0);
+    startX = t.clientX;
+    startY = t.clientY;
     curX = 0; curY = 0;
     dragging = true;
     lockAxis = null;
@@ -766,17 +805,18 @@
   wrap.addEventListener('touchmove', e => {
     if (e.touches.length === 2 && isImg(currentList[idx]) && pinchStartDist > 0) {
       imgScale = Math.max(1, Math.min(4, baseScale * (getDist(e.touches) / pinchStartDist)));
-      const im = getSlides()[1]?.querySelector('img');
+      const im = getCurrSlide().querySelector('img');
       if (im) im.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${imgScale})`;
       return;
     }
     if (!dragging) return;
-    curX = e.touches[0].clientX - startX;
-    curY = e.touches[0].clientY - startY;
+    const t = e.touches.item(0);
+    curX = t.clientX - startX;
+    curY = t.clientY - startY;
     if (imgScale > 1 && isImg(currentList[idx])) {
       panX = lastPanX + curX;
       panY = lastPanY + curY;
-      const im = getSlides()[1]?.querySelector('img');
+      const im = getCurrSlide().querySelector('img');
       if (im) im.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${imgScale})`;
       return;
     }
