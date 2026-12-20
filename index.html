@@ -16,22 +16,28 @@
   .header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .btn { background: #0a84ff; color: #fff; border: none; padding: 9px 13px; border-radius: 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
   .btn-gray { background: #2c2c2e; color: #fff; }
-  .btn-green { background: #30d158; color: #000; padding: 7px 9px; font-size: 12px; }
-  .btn-red { background: #ff453a; padding: 7px 9px; font-size: 12px; }
-  .folder-card { background: #1c1c1e; padding: 12px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .btn-red { background: #ff453a; color: #fff; }
+  .folder-card { background: #1c1c1e; padding: 12px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .fav-card { background: linear-gradient(135deg, #2c161c, #1c1c1e); border: 1px solid rgba(255,69,58,0.35); }
-  .folder-cover { width: 50px; height: 50px; border-radius: 10px; background: #2c2c2e; object-fit: cover; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  .folder-cover { width: 52px; height: 52px; border-radius: 10px; background: #2c2c2e; object-fit: cover; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; }
   .folder-info { flex: 1; cursor: pointer; min-width: 0; }
-  .folder-name { font-size: 16px; font-weight: 600; margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .folder-count { font-size: 12px; color: #8e8e93; }
+  .folder-name { font-size: 17px; font-weight: 600; margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folder-count { font-size: 13px; color: #8e8e93; }
+  .gear-btn { background: #2c2c2e; color: #fff; border: none; width: 38px; height: 38px; border-radius: 50%; font-size: 17px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
   #grid-view { display: none; padding-left: 2px; padding-right: 2px; }
-  #grid-view .header { padding: 0 10px; }
+  #grid-view .header { padding: 0 12px; }
   #thumb-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
   .thumb-item { position: relative; aspect-ratio: 1 / 1; background: #1c1c1e; overflow: hidden; cursor: pointer; transition: transform 0.15s; }
   .thumb-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .thumb-badge { position: absolute; bottom: 5px; right: 6px; background: rgba(0,0,0,0.65); padding: 2px 6px; border-radius: 6px; font-size: 11px; font-weight: 600; }
   .fav-dot { position: absolute; top: 5px; left: 6px; font-size: 12px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); }
   .reorder-active { transform: scale(0.95); }
+  #sheet-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 300; align-items: flex-end; justify-content: center; }
+  #sheet-box { width: 100%; max-width: 500px; background: #1c1c1e; border-radius: 20px 20px 0 0; padding: 18px 16px calc(env(safe-area-inset-bottom, 16px) + 16px); display: flex; flex-direction: column; gap: 10px; }
+  #sheet-title { text-align: center; font-size: 14px; color: #8e8e93; font-weight: 600; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-btn { width: 100%; padding: 14px; border-radius: 13px; border: none; background: #2c2c2e; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
+  .sheet-danger { color: #ff453a; }
+  .sheet-cancel { background: #141416; color: #8e8e93; margin-top: 4px; }
   #player-wrap { display: none; position: fixed; inset: 0; background: #000; z-index: 100; touch-action: none; overflow: hidden; }
   #carousel { display: flex; width: 300vw; height: 100%; transform: translate3d(-100vw, 0, 0); will-change: transform, opacity; }
   .slide { width: 100vw; height: 100%; flex-shrink: 0; background: #000; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; }
@@ -64,6 +70,14 @@
   <div id="thumb-grid"></div>
 </div>
 
+<div id="sheet-backdrop" onclick="closeSheet()">
+  <div id="sheet-box" onclick="event.stopPropagation()">
+    <div id="sheet-title">Options</div>
+    <div id="sheet-actions" style="display:flex; flex-direction:column; gap:8px;"></div>
+    <button class="sheet-btn sheet-cancel" onclick="closeSheet()">Cancel</button>
+  </div>
+</div>
+
 <div id="player-wrap">
   <div id="top-bar">
     <button class="pill" onclick="closePlayer()">✕ Grid</button>
@@ -86,6 +100,7 @@
     <button onclick="animateSwitch(1)">Next ▶</button>
   </div>
 </div>
+
 <script>
   let db, activeFolder = '', currentList = [], idx = 0, mode = 'view', selectedIds = new Set(), moveFromIdx = null;
   let startX = 0, startY = 0, curX = 0, curY = 0, dragging = false, lockAxis = null, animating = false;
@@ -103,6 +118,23 @@
   };
   req.onsuccess = e => { db = e.target.result; renderFolders(); };
 
+  function openSheet(title, buttons) {
+    document.getElementById('sheet-title').textContent = title;
+    const box = document.getElementById('sheet-actions');
+    box.innerHTML = '';
+    buttons.forEach(b => {
+      const btn = document.createElement('button');
+      btn.className = 'sheet-btn' + (b.danger ? ' sheet-danger' : '');
+      btn.textContent = b.label;
+      btn.onclick = () => { closeSheet(); b.action(); };
+      box.appendChild(btn);
+    });
+    document.getElementById('sheet-backdrop').style.display = 'flex';
+  }
+
+  function closeSheet() {
+    document.getElementById('sheet-backdrop').style.display = 'none';
+  }
   function createFolder() {
     const name = prompt('Enter folder name:');
     if (!name || !name.trim() || name.trim() === '__FAVORITES__') return;
@@ -168,6 +200,7 @@
       };
     });
   }
+
   async function importFileObjects(fileObjs, folderName) {
     const status = document.createElement('div');
     status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; z-index:999; font-size:18px; font-weight:600;';
@@ -248,11 +281,19 @@
         const card = document.createElement('div');
         card.className = 'folder-card';
         const imgTag = cover ? `<img class="folder-cover" src="${cover}" onclick="openFolder('${safe}')">` : `<div class="folder-cover" onclick="openFolder('${safe}')"></div>`;
-        card.innerHTML = `${imgTag}<div class="folder-info" onclick="openFolder('${safe}')"><div class="folder-name">${name}</div><div class="folder-count">${items.length} items</div></div><div style="display:flex; gap:5px; flex-shrink:0;"><button class="btn btn-gray" style="padding:7px 9px; font-size:12px;" onclick="renameFolder('${safe}')">Rename</button><button class="btn btn-green" onclick="exportFolderZip('${safe}')">Backup</button><button class="btn btn-red" onclick="deleteFolder('${safe}')">Del</button></div>`;
+        card.innerHTML = `${imgTag}<div class="folder-info" onclick="openFolder('${safe}')"><div class="folder-name">${name}</div><div class="folder-count">${items.length} items</div></div><button class="gear-btn" onclick="openFolderMenu('${safe}')">⚙️</button>`;
         list.appendChild(card);
       });
     };
   }
+  function openFolderMenu(name) {
+    openSheet(name, [
+      { label: 'Rename Folder', action: () => renameFolder(name) },
+      { label: 'Backup Folder as ZIP', action: () => exportFolderZip(name) },
+      { label: 'Delete Folder', danger: true, action: () => deleteFolder(name) }
+    ]);
+  }
+
   function renameFolder(oldName) {
     const newName = prompt('Rename folder:', oldName);
     if (!newName || !newName.trim() || newName.trim() === oldName) return;
@@ -314,7 +355,6 @@
     };
     tx.oncomplete = () => renderFolders();
   }
-
   function openFolder(name) {
     activeFolder = name;
     mode = 'view';
@@ -335,8 +375,22 @@
     };
   }
 
-  function reverseOrder() {
-    currentList.reverse();
+  function openGridMenu() {
+    const isFav = activeFolder === '__FAVORITES__';
+    const hasMissing = currentList.some(item => !item.thumb);
+    const items = [
+      { label: 'Select Items (Move / Delete)', action: () => setMode('select') }
+    ];
+    if (!isFav) items.push({ label: 'Reorder Items', action: () => setMode('reorder') });
+    items.push({ label: 'Sort: Newest First', action: () => sortChronological(true) });
+    items.push({ label: 'Sort: Oldest First', action: () => sortChronological(false) });
+    items.push({ label: 'Shuffle Order', action: () => shuffleFolder() });
+    if (hasMissing) items.push({ label: 'Fix Missing Previews', action: () => repairMissingThumbs() });
+    openSheet(isFav ? 'Favorites Options' : activeFolder, items);
+  }
+
+  function sortChronological(newestFirst) {
+    currentList.sort((a, b) => newestFirst ? (b.id - a.id) : (a.id - b.id));
     if (activeFolder !== '__FAVORITES__') saveOrder();
     resetAndRenderGrid();
   }
@@ -349,6 +403,7 @@
     if (activeFolder !== '__FAVORITES__') saveOrder();
     resetAndRenderGrid();
   }
+
   function moveSelectedToFolder() {
     if (!selectedIds.size) return;
     const dest = prompt(`Move ${selectedIds.size} item(s) to which folder? (Type an existing or new folder name):`);
@@ -390,7 +445,6 @@
   function updateGridHeader() {
     const hdr = document.querySelector('#grid-view .header');
     const isFav = activeFolder === '__FAVORITES__';
-    const hasMissing = currentList.some(item => !item.thumb);
     if (mode === 'select') {
       const moveBtn = isFav ? '' : `<button class="btn" onclick="moveSelectedToFolder()">Move</button>`;
       hdr.innerHTML = `<button class="btn btn-gray" onclick="setMode('view')">Cancel</button><h3 style="flex:1; text-align:center; font-size:14px;">${selectedIds.size} Sel</h3><div style="display:flex; gap:6px;">${moveBtn}<button class="btn btn-red" style="padding:9px 12px; font-size:13px;" onclick="deleteSelected()">Del</button></div>`;
@@ -398,10 +452,9 @@
       const tip = moveFromIdx === null ? 'Tap item to move' : 'Tap destination';
       hdr.innerHTML = `<div style="width:55px;"></div><h3 style="flex:1; text-align:center; font-size:14px; color:#0a84ff;">${tip}</h3><button class="btn" onclick="setMode('view')">Done</button>`;
     } else {
-      const fixBtn = hasMissing ? `<button class="btn" style="background:#ff9f0a; padding:8px 8px; font-size:12px;" onclick="repairMissingThumbs()">Fix</button>` : '';
-      const reorderBtn = isFav ? '' : `<button class="btn btn-gray" style="padding:8px 8px; font-size:12px;" onclick="setMode('reorder')">Reorder</button>`;
-      const addBtn = isFav ? '' : `<button class="btn" style="padding:8px 9px; font-size:12px;" onclick="addMore(activeFolder)">+ Add</button>`;
-      hdr.innerHTML = `<button class="btn btn-gray" style="padding:8px 10px; font-size:13px;" onclick="backToFolders()">‹ Back</button><div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end;">${fixBtn}<button class="btn btn-gray" style="padding:8px 8px; font-size:12px;" onclick="reverseOrder()">⇅ Flip</button><button class="btn btn-gray" style="padding:8px 8px; font-size:12px;" onclick="shuffleFolder()">Shuffle</button>${reorderBtn}<button class="btn btn-gray" style="padding:8px 8px; font-size:12px;" onclick="setMode('select')">Select</button>${addBtn}</div>`;
+      const title = isFav ? 'Favorites' : activeFolder;
+      const addBtn = isFav ? '' : `<button class="btn" style="padding:8px 11px; font-size:13px;" onclick="addMore(activeFolder)">+ Add</button>`;
+      hdr.innerHTML = `<button class="btn btn-gray" style="padding:8px 11px; font-size:13px;" onclick="backToFolders()">‹ Back</button><h3 style="flex:1; text-align:center; font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${title}</h3><div style="display:flex; gap:6px; align-items:center;">${addBtn}<button class="gear-btn" style="width:34px; height:34px; font-size:16px;" onclick="openGridMenu()">•••</button></div>`;
     }
   }
 
