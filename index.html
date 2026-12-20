@@ -9,35 +9,37 @@
 <script>
   document.write('<scr' + 'ipt src="https://cdnjs.' + 'https://cloudflare.com"></scr' + 'ipt>');
 </script>
-
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
   body { background: #000; color: #fff; font-family: -apple-system, sans-serif; height: 100dvh; overflow: hidden; }
-  .screen { height: 100dvh; overflow-y: auto; padding: calc(env(safe-area-inset-top, 20px) + 16px) 16px 40px; display: flex; flex-direction: column; gap: 16px; }
+  .screen { height: 100dvh; overflow-y: auto; padding: calc(env(safe-area-inset-top, 20px) + 16px) 16px 40px; display: flex; flex-direction: column; gap: 12px; }
   .header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .btn { background: #0a84ff; color: #fff; border: none; padding: 10px 14px; border-radius: 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .btn { background: #0a84ff; color: #fff; border: none; padding: 9px 13px; border-radius: 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
   .btn-gray { background: #2c2c2e; color: #fff; }
-  .btn-green { background: #30d158; color: #000; padding: 8px 10px; font-size: 12px; }
-  .btn-red { background: #ff453a; padding: 8px 10px; font-size: 12px; }
-  .folder-card { background: #1c1c1e; padding: 14px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .btn-green { background: #30d158; color: #000; padding: 7px 9px; font-size: 12px; }
+  .btn-red { background: #ff453a; padding: 7px 9px; font-size: 12px; }
+  .folder-card { background: #1c1c1e; padding: 12px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .fav-card { background: linear-gradient(135deg, #2c161c, #1c1c1e); border: 1px solid rgba(255,69,58,0.35); }
+  .folder-cover { width: 50px; height: 50px; border-radius: 10px; background: #2c2c2e; object-fit: cover; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; }
   .folder-info { flex: 1; cursor: pointer; min-width: 0; }
-  .folder-name { font-size: 17px; font-weight: 600; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .folder-count { font-size: 13px; color: #8e8e93; }
+  .folder-name { font-size: 16px; font-weight: 600; margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folder-count { font-size: 12px; color: #8e8e93; }
   #grid-view { display: none; padding-left: 2px; padding-right: 2px; }
-  #grid-view .header { padding: 0 12px; }
+  #grid-view .header { padding: 0 10px; }
   #thumb-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
   .thumb-item { position: relative; aspect-ratio: 1 / 1; background: #1c1c1e; overflow: hidden; cursor: pointer; transition: transform 0.15s; }
   .thumb-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .thumb-badge { position: absolute; bottom: 5px; right: 6px; background: rgba(0,0,0,0.65); padding: 2px 6px; border-radius: 6px; font-size: 11px; font-weight: 600; }
+  .fav-dot { position: absolute; top: 5px; left: 6px; font-size: 12px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); }
   .reorder-active { transform: scale(0.95); }
   #player-wrap { display: none; position: fixed; inset: 0; background: #000; z-index: 100; touch-action: none; overflow: hidden; }
   #carousel { display: flex; width: 300vw; height: 100%; transform: translate3d(-100vw, 0, 0); will-change: transform, opacity; }
-  .slide { width: 100vw; height: 100%; flex-shrink: 0; background: #000; position: relative; }
-  .slide video, .slide img { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
-  #top-bar { position: absolute; top: calc(env(safe-area-inset-top, 16px) + 8px); left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; z-index: 10; transition: opacity 0.25s; }
-  .pill { background: rgba(28,28,30,0.75); backdrop-filter: blur(10px); color: #fff; border: none; padding: 8px 13px; border-radius: 20px; font-size: 13px; font-weight: 600; }
+  .slide { width: 100vw; height: 100%; flex-shrink: 0; background: #000; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  .slide video, .slide img { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; transform-origin: center center; }
+  #top-bar { position: absolute; top: calc(env(safe-area-inset-top, 16px) + 8px); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; gap: 6px; z-index: 10; transition: opacity 0.25s; }
+  .pill { background: rgba(28,28,30,0.78); backdrop-filter: blur(10px); color: #fff; border: none; padding: 8px 11px; border-radius: 20px; font-size: 13px; font-weight: 600; }
   #controls { position: absolute; bottom: calc(env(safe-area-inset-bottom, 16px) + 16px); left: 16px; right: 16px; display: flex; justify-content: space-between; gap: 12px; z-index: 10; transition: opacity 0.25s; }
-  #controls button { flex: 1; padding: 14px; border-radius: 14px; border: none; background: rgba(28,28,30,0.75); backdrop-filter: blur(10px); color: #fff; font-size: 16px; font-weight: 600; }
+  #controls button { flex: 1; padding: 14px; border-radius: 14px; border: none; background: rgba(28,28,30,0.78); backdrop-filter: blur(10px); color: #fff; font-size: 16px; font-weight: 600; }
   .clean-mode #top-bar, .clean-mode #controls { opacity: 0; pointer-events: none; }
   input[type="file"] { display: none; }
 </style>
@@ -52,18 +54,13 @@
       <button class="btn" onclick="createFolder()">+ Add Folder</button>
     </div>
   </div>
-  <p style="color:#8e8e93; font-size:13px;">Tap a folder to browse, or Backup to export a ZIP.</p>
   <div id="folder-list"></div>
   <input type="file" id="picker" multiple accept="video/*,image/*">
   <input type="file" id="zip-picker" accept=".zip,application/zip">
 </div>
 
 <div id="grid-view" class="screen">
-  <div class="header">
-    <button class="btn btn-gray" onclick="backToFolders()">‹ Folders</button>
-    <h3 id="grid-title" style="flex:1; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Folder</h3>
-    <button class="btn" onclick="addMore(activeFolder)">+ Add</button>
-  </div>
+  <div class="header"></div>
   <div id="thumb-grid"></div>
 </div>
 
@@ -71,9 +68,12 @@
   <div id="top-bar">
     <button class="pill" onclick="closePlayer()">✕ Grid</button>
     <span class="pill" id="counter">1 / 1</span>
-    <div style="display:flex; gap:6px;">
+    <div style="display:flex; gap:5px;">
+      <button class="pill" id="fav-btn" onclick="toggleFav()">🤍</button>
+      <button class="pill" id="speed-btn" onclick="cycleSpeed()">1x</button>
+      <button class="pill" id="mute-btn" onclick="toggleMute()">🔊</button>
       <button class="pill" style="background:rgba(48,209,88,0.85); color:#000;" onclick="downloadCurrentItem()">Save</button>
-      <button class="pill" style="background:rgba(255,69,58,0.85);" onclick="deleteCurrentVid()">Delete</button>
+      <button class="pill" style="background:rgba(255,69,58,0.85);" onclick="deleteCurrentVid()">Del</button>
     </div>
   </div>
   <div id="carousel" onclick="toggleClean()">
@@ -89,7 +89,9 @@
 <script>
   let db, activeFolder = '', currentList = [], idx = 0, mode = 'view', selectedIds = new Set(), moveFromIdx = null;
   let startX = 0, startY = 0, curX = 0, curY = 0, dragging = false, lockAxis = null, animating = false;
-  let urls = { prev: '', curr: '', next: '' };
+  let isMuted = false, renderedCount = 0, pinchStartDist = 0, imgScale = 1, baseScale = 1, panX = 0, panY = 0, lastPanX = 0, lastPanY = 0;
+  const speeds = [0.25, 0.5, 1, 1.25, 1.5, 1.75, 2];
+  let speedIdx = 2;
 
   const req = indexedDB.open('PrivateVideoVault', 2);
   req.onupgradeneeded = e => {
@@ -103,7 +105,7 @@
 
   function createFolder() {
     const name = prompt('Enter folder name:');
-    if (!name || !name.trim()) return;
+    if (!name || !name.trim() || name.trim() === '__FAVORITES__') return;
     activeFolder = name.trim();
     document.getElementById('picker').click();
   }
@@ -166,7 +168,6 @@
       };
     });
   }
-
   async function importFileObjects(fileObjs, folderName) {
     const status = document.createElement('div');
     status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; z-index:999; font-size:18px; font-weight:600;';
@@ -177,7 +178,7 @@
       const { thumb, dur } = await captureFrame(fileObjs[i].blob);
       await new Promise((res) => {
         const tx = db.transaction('videos', 'readwrite');
-        tx.objectStore('videos').add({ folder: folderName, name: fileObjs[i].name, type: fileObjs[i].type, blob: fileObjs[i].blob, thumb, dur, ord: nextOrd++ });
+        tx.objectStore('videos').add({ folder: folderName, name: fileObjs[i].name, type: fileObjs[i].type, blob: fileObjs[i].blob, thumb, dur, ord: nextOrd++, fav: false });
         tx.oncomplete = res;
       });
     }
@@ -214,26 +215,59 @@
     if (extracted.length) await importFileObjects(extracted, folderName.trim());
     e.target.value = '';
   });
+
   function renderFolders() {
     const tx = db.transaction('videos', 'readonly');
     tx.objectStore('videos').getAll().onsuccess = e => {
-      const counts = {};
-      e.target.result.forEach(item => { counts[item.folder] = (counts[item.folder] || 0) + 1; });
+      const all = e.target.result;
+      const favs = all.filter(x => x.fav);
+      const groups = {};
+      all.forEach(item => {
+        if (!groups[item.folder]) groups[item.folder] = [];
+        groups[item.folder].push(item);
+      });
       const list = document.getElementById('folder-list');
       list.innerHTML = '';
-      const names = Object.keys(counts);
-      if (!names.length) {
+
+      if (favs.length) {
+        const favCard = document.createElement('div');
+        favCard.className = 'folder-card fav-card';
+        favCard.innerHTML = `<div class="folder-cover" onclick="openFolder('__FAVORITES__')">❤️</div><div class="folder-info" onclick="openFolder('__FAVORITES__')"><div class="folder-name">Favorites</div><div class="folder-count">${favs.length} hearted items</div></div>`;
+        list.appendChild(favCard);
+      }
+
+      const names = Object.keys(groups);
+      if (!names.length && !favs.length) {
         list.innerHTML = '<p style="color:#666; text-align:center; margin-top:40px;">No folders yet. Tap "+ Add Folder" to import photos or videos.</p>';
         return;
       }
       names.forEach(name => {
+        const items = groups[name].sort((a, b) => (a.ord ?? a.id) - (b.ord ?? b.id));
+        const cover = items.find(x => x.thumb)?.thumb || '';
         const safe = name.replace(/'/g, "\\'");
         const card = document.createElement('div');
         card.className = 'folder-card';
-        card.innerHTML = `<div class="folder-info" onclick="openFolder('${safe}')"><div class="folder-name">${name}</div><div class="folder-count">${counts[name]} items</div></div><div style="display:flex; gap:6px; flex-shrink:0;"><button class="btn" style="padding:8px 10px; font-size:12px;" onclick="addMore('${safe}')">+ Add</button><button class="btn btn-green" onclick="exportFolderZip('${safe}')">Backup</button><button class="btn btn-red" onclick="deleteFolder('${safe}')">Delete</button></div>`;
+        const imgTag = cover ? `<img class="folder-cover" src="${cover}" onclick="openFolder('${safe}')">` : `<div class="folder-cover" onclick="openFolder('${safe}')"></div>`;
+        card.innerHTML = `${imgTag}<div class="folder-info" onclick="openFolder('${safe}')"><div class="folder-name">${name}</div><div class="folder-count">${items.length} items</div></div><div style="display:flex; gap:5px; flex-shrink:0;"><button class="btn btn-gray" style="padding:7px 9px; font-size:12px;" onclick="renameFolder('${safe}')">Rename</button><button class="btn btn-green" onclick="exportFolderZip('${safe}')">Backup</button><button class="btn btn-red" onclick="deleteFolder('${safe}')">Del</button></div>`;
         list.appendChild(card);
       });
     };
+  }
+  function renameFolder(oldName) {
+    const newName = prompt('Rename folder:', oldName);
+    if (!newName || !newName.trim() || newName.trim() === oldName) return;
+    const clean = newName.trim();
+    const tx = db.transaction('videos', 'readwrite');
+    tx.objectStore('videos').index('folder').openCursor(IDBKeyRange.only(oldName)).onsuccess = e => {
+      const cursor = e.target.result;
+      if (cursor) {
+        const val = cursor.value;
+        val.folder = clean;
+        cursor.update(val);
+        cursor.continue();
+      }
+    };
+    tx.oncomplete = () => renderFolders();
   }
 
   function exportFolderZip(name) {
@@ -264,9 +298,7 @@
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
-      } catch (err) {
-        alert('Backup failed—try exporting a smaller folder if storage is low.');
-      }
+      } catch (err) { alert('Backup failed—try exporting a smaller folder if storage is low.'); }
       status.remove();
     };
   }
@@ -289,14 +321,48 @@
     selectedIds.clear();
     moveFromIdx = null;
     const tx = db.transaction('videos', 'readonly');
-    tx.objectStore('videos').index('folder').getAll(IDBKeyRange.only(name)).onsuccess = e => {
-      currentList = e.target.result.sort((a, b) => (a.ord ?? a.id) - (b.ord ?? b.id));
+    const store = tx.objectStore('videos');
+    const reqItems = name === '__FAVORITES__' ? store.getAll() : store.index('folder').getAll(IDBKeyRange.only(name));
+    reqItems.onsuccess = e => {
+      let res = e.target.result;
+      if (name === '__FAVORITES__') res = res.filter(x => x.fav);
+      currentList = res.sort((a, b) => (a.ord ?? a.id) - (b.ord ?? b.id));
       if (!currentList.length) { backToFolders(); return; }
       document.getElementById('home').style.display = 'none';
       document.getElementById('grid-view').style.display = 'flex';
       updateGridHeader();
-      renderGrid();
+      resetAndRenderGrid();
     };
+  }
+
+  function reverseOrder() {
+    currentList.reverse();
+    if (activeFolder !== '__FAVORITES__') saveOrder();
+    resetAndRenderGrid();
+  }
+
+  function shuffleFolder() {
+    for (let i = currentList.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [currentList[i], currentList[j]] = [currentList[j], currentList[i]];
+    }
+    if (activeFolder !== '__FAVORITES__') saveOrder();
+    resetAndRenderGrid();
+  }
+  function moveSelectedToFolder() {
+    if (!selectedIds.size) return;
+    const dest = prompt(`Move ${selectedIds.size} item(s) to which folder? (Type an existing or new folder name):`);
+    if (!dest || !dest.trim() || dest.trim() === activeFolder) return;
+    const targetFolder = dest.trim();
+    const tx = db.transaction('videos', 'readwrite');
+    const store = tx.objectStore('videos');
+    selectedIds.forEach(id => {
+      store.get(id).onsuccess = e => {
+        const val = e.target.result;
+        if (val) { val.folder = targetFolder; val.ord = Date.now() + Math.random(); store.put(val); }
+      };
+    });
+    tx.oncomplete = () => openFolder(activeFolder);
   }
 
   async function repairMissingThumbs() {
@@ -309,8 +375,7 @@
       status.textContent = `Fixing preview ${i + 1} / ${missing.length}...`;
       const { thumb, dur } = await captureFrame(missing[i].blob);
       if (thumb) {
-        missing[i].thumb = thumb;
-        missing[i].dur = dur;
+        missing[i].thumb = thumb; missing[i].dur = dur;
         await new Promise((res) => {
           const tx = db.transaction('videos', 'readwrite');
           tx.objectStore('videos').put(missing[i]);
@@ -324,19 +389,23 @@
 
   function updateGridHeader() {
     const hdr = document.querySelector('#grid-view .header');
+    const isFav = activeFolder === '__FAVORITES__';
     const hasMissing = currentList.some(item => !item.thumb);
     if (mode === 'select') {
-      hdr.innerHTML = `<button class="btn btn-gray" onclick="setMode('view')">Cancel</button><h3 style="flex:1; text-align:center; font-size:15px;">${selectedIds.size} Selected</h3><button class="btn btn-red" style="padding:10px 14px; font-size:14px;" onclick="deleteSelected()">Delete</button>`;
+      const moveBtn = isFav ? '' : `<button class="btn" onclick="moveSelectedToFolder()">Move</button>`;
+      hdr.innerHTML = `<button class="btn btn-gray" onclick="setMode('view')">Cancel</button><h3 style="flex:1; text-align:center; font-size:14px;">${selectedIds.size} Sel</h3><div style="display:flex; gap:6px;">${moveBtn}<button class="btn btn-red" style="padding:9px 12px; font-size:13px;" onclick="deleteSelected()">Del</button></div>`;
     } else if (mode === 'reorder') {
       const tip = moveFromIdx === null ? 'Tap item to move' : 'Tap destination';
-      hdr.innerHTML = `<div style="width:60px;"></div><h3 style="flex:1; text-align:center; font-size:14px; color:#0a84ff;">${tip}</h3><button class="btn" onclick="setMode('view')">Done</button>`;
+      hdr.innerHTML = `<div style="width:55px;"></div><h3 style="flex:1; text-align:center; font-size:14px; color:#0a84ff;">${tip}</h3><button class="btn" onclick="setMode('view')">Done</button>`;
     } else {
-      const fixBtn = hasMissing ? `<button class="btn" style="background:#ff9f0a; padding:9px 9px; font-size:12px;" onclick="repairMissingThumbs()">Fix</button>` : '';
-      hdr.innerHTML = `<button class="btn btn-gray" style="padding:9px 11px; font-size:13px;" onclick="backToFolders()">‹ Folders</button><h3 style="flex:1; text-align:center; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${activeFolder}</h3><div style="display:flex; gap:5px;">${fixBtn}<button class="btn btn-gray" style="padding:9px 9px; font-size:12px;" onclick="setMode('reorder')">Reorder</button><button class="btn btn-gray" style="padding:9px 9px; font-size:12px;" onclick="setMode('select')">Select</button><button class="btn" style="padding:9px 10px; font-size:12px;" onclick="addMore(activeFolder)">+ Add</button></div>`;
+      const fixBtn = hasMissing ? `<button class="btn" style="background:#ff9f0a; padding:8px 8px; font-size:12px;" onclick="repairMissingThumbs()">Fix</button>` : '';
+      const reorderBtn = isFav ? '' : `<button class="btn btn-gray" style="padding:8px 8px; font-size:12px;" onclick="setMode('reorder')">Reorder</button>`;
+      const addBtn = isFav ? '' : `<button class="btn" style="padding:8px 9px; font-size:12px;" onclick="addMore(activeFolder)">+ Add</button>`;
+      hdr.innerHTML = `<button class="btn btn-gray" style="padding:8px 10px; font-size:13px;" onclick="backToFolders()">‹ Back</button><div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end;">${fixBtn}<button class="btn btn-gray" style="padding:8px 8px; font-size:12px;" onclick="reverseOrder()">⇅ Flip</button><button class="btn btn-gray" style="padding:8px 8px; font-size:12px;" onclick="shuffleFolder()">Shuffle</button>${reorderBtn}<button class="btn btn-gray" style="padding:8px 8px; font-size:12px;" onclick="setMode('select')">Select</button>${addBtn}</div>`;
     }
   }
 
-  function setMode(m) { mode = m; selectedIds.clear(); moveFromIdx = null; updateGridHeader(); renderGrid(); }
+  function setMode(m) { mode = m; selectedIds.clear(); moveFromIdx = null; updateGridHeader(); resetAndRenderGrid(); }
 
   function saveOrder() {
     const tx = db.transaction('videos', 'readwrite');
@@ -352,10 +421,19 @@
     tx.oncomplete = () => openFolder(activeFolder);
   }
 
-  function renderGrid() {
+  function resetAndRenderGrid() {
     const grid = document.getElementById('thumb-grid');
     grid.innerHTML = '';
-    currentList.forEach((item, i) => {
+    renderedCount = 0;
+    document.getElementById('grid-view').scrollTop = 0;
+    appendGridBatch(45);
+  }
+
+  function appendGridBatch(batchSize) {
+    const grid = document.getElementById('thumb-grid');
+    const end = Math.min(renderedCount + batchSize, currentList.length);
+    for (let i = renderedCount; i < end; i++) {
+      const item = currentList[i];
       const cell = document.createElement('div');
       cell.className = 'thumb-item' + (mode === 'reorder' ? ' reorder-active' : '');
       const isSel = selectedIds.has(item.id);
@@ -365,15 +443,15 @@
       cell.onclick = () => {
         if (mode === 'select') {
           isSel ? selectedIds.delete(item.id) : selectedIds.add(item.id);
-          updateGridHeader(); renderGrid();
+          updateGridHeader(); refreshVisibleCells();
         } else if (mode === 'reorder') {
-          if (moveFromIdx === null) { moveFromIdx = i; updateGridHeader(); renderGrid(); }
-          else if (moveFromIdx === i) { moveFromIdx = null; updateGridHeader(); renderGrid(); }
+          if (moveFromIdx === null) { moveFromIdx = i; updateGridHeader(); refreshVisibleCells(); }
+          else if (moveFromIdx === i) { moveFromIdx = null; updateGridHeader(); refreshVisibleCells(); }
           else {
             const [moved] = currentList.splice(moveFromIdx, 1);
             currentList.splice(i, 0, moved);
             moveFromIdx = null;
-            saveOrder(); updateGridHeader(); renderGrid();
+            saveOrder(); updateGridHeader(); resetAndRenderGrid();
           }
         } else { startPlayerAt(i); }
       };
@@ -382,6 +460,12 @@
         img.src = item.thumb;
         if (isSel || isMoveFrom) img.style.opacity = '0.55';
         cell.appendChild(img);
+      }
+      if (item.fav && activeFolder !== '__FAVORITES__') {
+        const heart = document.createElement('span');
+        heart.className = 'fav-dot';
+        heart.textContent = '❤️';
+        cell.appendChild(heart);
       }
       if (mode === 'reorder' || isSel || !isImg(item)) {
         const badge = document.createElement('span');
@@ -392,9 +476,23 @@
         cell.appendChild(badge);
       }
       grid.appendChild(cell);
-    });
+    }
+    renderedCount = end;
   }
-      function backToFolders() {
+
+  function refreshVisibleCells() {
+    const keep = Math.max(45, renderedCount);
+    document.getElementById('thumb-grid').innerHTML = '';
+    renderedCount = 0;
+    appendGridBatch(keep);
+  }
+
+  document.getElementById('grid-view').addEventListener('scroll', function() {
+    if (renderedCount < currentList.length && this.scrollTop + this.clientHeight >= this.scrollHeight - 400) {
+      appendGridBatch(45);
+    }
+  }, { passive: true });
+  function backToFolders() {
     document.getElementById('thumb-grid').innerHTML = '';
     document.getElementById('grid-view').style.display = 'none';
     document.getElementById('home').style.display = 'flex';
@@ -403,6 +501,14 @@
 
   function getSlides() {
     return Array.from(document.getElementById('carousel').children);
+  }
+
+  function resetZoom() {
+    imgScale = 1; baseScale = 1; panX = 0; panY = 0; lastPanX = 0; lastPanY = 0;
+    getSlides().forEach(s => {
+      const im = s.querySelector('img');
+      if (im) im.style.transform = 'translate3d(0,0,0) scale(1)';
+    });
   }
 
   function clearSlots() {
@@ -426,13 +532,15 @@
     if (isImg(item)) {
       v.removeAttribute('src'); v.style.display = 'none';
       im.style.display = 'block';
+      im.style.transform = 'translate3d(0,0,0) scale(1)';
       im.src = u;
     } else {
       im.removeAttribute('src'); im.style.display = 'none';
       v.style.display = 'block';
       v.src = u;
+      v.playbackRate = speeds[speedIdx];
       if (isCenter) {
-        v.muted = false;
+        v.muted = isMuted;
         v.play().catch(() => {});
       } else {
         v.muted = true;
@@ -441,7 +549,15 @@
     }
   }
 
+  function updatePlayerBadges() {
+    const len = currentList.length;
+    document.getElementById('counter').textContent = `${idx + 1} / ${len}`;
+    document.getElementById('fav-btn').textContent = currentList[idx]?.fav ? '❤️' : '🤍';
+    document.getElementById('speed-btn').textContent = `${speeds[speedIdx]}x`;
+  }
+
   function loadSlots() {
+    resetZoom();
     const len = currentList.length;
     const slides = getSlides();
     fillSlide(slides[0], currentList[(idx - 1 + len) % len], false);
@@ -451,39 +567,32 @@
     track.style.transition = 'none';
     track.style.transform = 'translate3d(-100vw, 0, 0) scale(1)';
     track.style.opacity = '1';
-    document.getElementById('counter').textContent = `${idx + 1} / ${len}`;
+    updatePlayerBadges();
   }
 
   function shiftSlots(dir) {
+    resetZoom();
     const len = currentList.length;
     const track = document.getElementById('carousel');
     const slides = getSlides();
-
-    // Pause the outgoing center video
     slides[1].querySelector('video').pause();
     slides[1].querySelector('video').muted = true;
 
-    // Physically rotate the slide boxes so the active video NEVER reloads
-    if (dir > 0) {
-      track.appendChild(slides[0]);
-    } else {
-      track.insertBefore(slides[2], slides[0]);
-    }
+    if (dir > 0) track.appendChild(slides[0]);
+    else track.insertBefore(slides[2], slides[0]);
 
-    // Snap track back to center (-100vw) instantaneously
     track.style.transition = 'none';
     track.style.transform = 'translate3d(-100vw, 0, 0) scale(1)';
-    document.getElementById('counter').textContent = `${idx + 1} / ${len}`;
+    updatePlayerBadges();
 
-    // Ensure the new center slide has sound on and is playing
     const updated = getSlides();
     if (!isImg(currentList[idx])) {
       const centerVid = updated[1].querySelector('video');
-      centerVid.muted = false;
+      centerVid.muted = isMuted;
+      centerVid.playbackRate = speeds[speedIdx];
       centerVid.play().catch(() => {});
     }
 
-    // Load only the newly rotated far-side slide in the background
     const newFarSlide = dir > 0 ? updated[2] : updated[0];
     const newFarIdx = (idx + dir + len) % len;
     fillSlide(newFarSlide, currentList[newFarIdx], false);
@@ -495,7 +604,31 @@
     const w = document.getElementById('player-wrap');
     w.style.display = 'block';
     w.classList.add('clean-mode');
+    document.getElementById('mute-btn').textContent = isMuted ? '🔇' : '🔊';
     loadSlots();
+  }
+
+  function toggleFav() {
+    const item = currentList[idx];
+    item.fav = !item.fav;
+    document.getElementById('fav-btn').textContent = item.fav ? '❤️' : '🤍';
+    const tx = db.transaction('videos', 'readwrite');
+    tx.objectStore('videos').put(item);
+  }
+
+  function cycleSpeed() {
+    speedIdx = (speedIdx + 1) % speeds.length;
+    const rate = speeds[speedIdx];
+    document.getElementById('speed-btn').textContent = `${rate}x`;
+    const centerVid = getSlides()[1]?.querySelector('video');
+    if (centerVid) centerVid.playbackRate = rate;
+  }
+
+  function toggleMute() {
+    isMuted = !isMuted;
+    document.getElementById('mute-btn').textContent = isMuted ? '🔇' : '🔊';
+    const centerVid = getSlides()[1]?.querySelector('video');
+    if (centerVid) centerVid.muted = isMuted;
   }
 
   function downloadCurrentItem() {
@@ -550,7 +683,11 @@
   }
 
   function toggleClean() {
-    if (!dragging) document.getElementById('player-wrap').classList.toggle('clean-mode');
+    if (!dragging && imgScale === 1) document.getElementById('player-wrap').classList.toggle('clean-mode');
+  }
+
+  function getDist(t) {
+    return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   }
 
   const wrap = document.getElementById('player-wrap');
@@ -558,18 +695,38 @@
 
   wrap.addEventListener('touchstart', e => {
     if (animating || e.target.tagName === 'BUTTON') return;
+    if (e.touches.length === 2 && isImg(currentList[idx])) {
+      dragging = false;
+      pinchStartDist = getDist(e.touches);
+      baseScale = imgScale;
+      return;
+    }
     startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
     curX = 0; curY = 0;
     dragging = true;
     lockAxis = null;
+    lastPanX = panX; lastPanY = panY;
     track.style.transition = 'none';
   }, { passive: true });
 
   wrap.addEventListener('touchmove', e => {
+    if (e.touches.length === 2 && isImg(currentList[idx]) && pinchStartDist > 0) {
+      imgScale = Math.max(1, Math.min(4, baseScale * (getDist(e.touches) / pinchStartDist)));
+      const im = getSlides()[1]?.querySelector('img');
+      if (im) im.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${imgScale})`;
+      return;
+    }
     if (!dragging) return;
     curX = e.touches[0].clientX - startX;
     curY = e.touches[0].clientY - startY;
+    if (imgScale > 1 && isImg(currentList[idx])) {
+      panX = lastPanX + curX;
+      panY = lastPanY + curY;
+      const im = getSlides()[1]?.querySelector('img');
+      if (im) im.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${imgScale})`;
+      return;
+    }
     if (!lockAxis && (Math.abs(curX) > 8 || Math.abs(curY) > 8)) {
       lockAxis = Math.abs(curX) >= Math.abs(curY) ? 'x' : 'y';
     }
@@ -582,9 +739,12 @@
     }
   }, { passive: true });
 
-  wrap.addEventListener('touchend', () => {
+  wrap.addEventListener('touchend', e => {
+    if (e.touches.length < 2) pinchStartDist = 0;
+    if (imgScale === 1) { panX = 0; panY = 0; }
     if (!dragging) return;
     dragging = false;
+    if (imgScale > 1) return;
     if (lockAxis === 'x' && Math.abs(curX) > 65) {
       animateSwitch(curX < 0 ? 1 : -1);
     } else if (lockAxis === 'y' && curY > 100) {
