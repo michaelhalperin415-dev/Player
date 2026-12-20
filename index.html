@@ -394,37 +394,43 @@
       grid.appendChild(cell);
     });
   }
-    function backToFolders() {
+      function backToFolders() {
     document.getElementById('thumb-grid').innerHTML = '';
     document.getElementById('grid-view').style.display = 'none';
     document.getElementById('home').style.display = 'flex';
     renderFolders();
   }
 
+  function getSlides() {
+    return Array.from(document.getElementById('carousel').children);
+  }
+
   function clearSlots() {
-    ['prev', 'curr', 'next'].forEach(k => {
-      const v = document.getElementById('vid-' + k);
-      const im = document.getElementById('img-' + k);
+    getSlides().forEach(slide => {
+      const v = slide.querySelector('video');
+      const im = slide.querySelector('img');
       v.pause();
-      if (urls[k]) { URL.revokeObjectURL(urls[k]); urls[k] = ''; }
+      if (slide.dataset.url) { URL.revokeObjectURL(slide.dataset.url); slide.dataset.url = ''; }
       v.removeAttribute('src');
       im.removeAttribute('src');
     });
   }
 
-  function fillSlot(k, item, isCenter) {
-    const v = document.getElementById('vid-' + k);
-    const im = document.getElementById('img-' + k);
-    if (urls[k]) { URL.revokeObjectURL(urls[k]); urls[k] = ''; }
-    urls[k] = URL.createObjectURL(item.blob);
+  function fillSlide(slide, item, isCenter) {
+    const v = slide.querySelector('video');
+    const im = slide.querySelector('img');
+    v.pause();
+    if (slide.dataset.url) { URL.revokeObjectURL(slide.dataset.url); slide.dataset.url = ''; }
+    const u = URL.createObjectURL(item.blob);
+    slide.dataset.url = u;
     if (isImg(item)) {
-      v.pause(); v.removeAttribute('src'); v.style.display = 'none';
+      v.removeAttribute('src'); v.style.display = 'none';
       im.style.display = 'block';
-      im.src = urls[k];
+      im.src = u;
     } else {
       im.removeAttribute('src'); im.style.display = 'none';
       v.style.display = 'block';
-      v.src = urls[k];
+      v.src = u;
       if (isCenter) {
         v.muted = false;
         v.play().catch(() => {});
@@ -437,9 +443,10 @@
 
   function loadSlots() {
     const len = currentList.length;
-    fillSlot('prev', currentList[(idx - 1 + len) % len], false);
-    fillSlot('curr', currentList[idx], true);
-    fillSlot('next', currentList[(idx + 1) % len], false);
+    const slides = getSlides();
+    fillSlide(slides[0], currentList[(idx - 1 + len) % len], false);
+    fillSlide(slides[1], currentList[idx], true);
+    fillSlide(slides[2], currentList[(idx + 1) % len], false);
     const track = document.getElementById('carousel');
     track.style.transition = 'none';
     track.style.transform = 'translate3d(-100vw, 0, 0) scale(1)';
@@ -450,48 +457,36 @@
   function shiftSlots(dir) {
     const len = currentList.length;
     const track = document.getElementById('carousel');
-    const keepKey = dir > 0 ? 'next' : 'prev';
-    const dropKey = dir > 0 ? 'prev' : 'next';
+    const slides = getSlides();
 
-    const vCurr = document.getElementById('vid-curr');
-    const imCurr = document.getElementById('img-curr');
-    const vKeep = document.getElementById('vid-' + keepKey);
-    const imKeep = document.getElementById('img-' + keepKey);
-    const vDrop = document.getElementById('vid-' + dropKey);
-    const imDrop = document.getElementById('img-' + dropKey);
+    // Pause the outgoing center video
+    slides[1].querySelector('video').pause();
+    slides[1].querySelector('video').muted = true;
 
-    vCurr.pause();
-    if (urls[dropKey]) { URL.revokeObjectURL(urls[dropKey]); urls[dropKey] = ''; }
-
-    // Move old center into the trailing side slot
-    urls[dropKey] = urls.curr;
-    if (isImg(currentList[(idx - dir + len) % len])) {
-      vDrop.style.display = 'none'; imDrop.style.display = 'block'; imDrop.src = imCurr.src;
+    // Physically rotate the slide boxes so the active video NEVER reloads
+    if (dir > 0) {
+      track.appendChild(slides[0]);
     } else {
-      imDrop.style.display = 'none'; vDrop.style.display = 'block'; vDrop.src = vCurr.src;
-      vDrop.muted = true; vDrop.currentTime = 0.05;
+      track.insertBefore(slides[2], slides[0]);
     }
 
-    // Move incoming slide into center without reloading its media
-    urls.curr = urls[keepKey];
-    if (isImg(currentList[idx])) {
-      vCurr.style.display = 'none'; imCurr.style.display = 'block'; imCurr.src = imKeep.src;
-    } else {
-      imCurr.style.display = 'none'; vCurr.style.display = 'block'; vCurr.src = vKeep.src;
-      vCurr.currentTime = vKeep.currentTime;
-      vCurr.muted = false;
-      vCurr.play().catch(() => {});
-    }
-
-    // Snap track back to center before loading the new far slot
+    // Snap track back to center (-100vw) instantaneously
     track.style.transition = 'none';
     track.style.transform = 'translate3d(-100vw, 0, 0) scale(1)';
     document.getElementById('counter').textContent = `${idx + 1} / ${len}`;
 
-    // Preload only the new far-side slot
-    urls[keepKey] = '';
+    // Ensure the new center slide has sound on and is playing
+    const updated = getSlides();
+    if (!isImg(currentList[idx])) {
+      const centerVid = updated[1].querySelector('video');
+      centerVid.muted = false;
+      centerVid.play().catch(() => {});
+    }
+
+    // Load only the newly rotated far-side slide in the background
+    const newFarSlide = dir > 0 ? updated[2] : updated[0];
     const newFarIdx = (idx + dir + len) % len;
-    fillSlot(keepKey, currentList[newFarIdx], false);
+    fillSlide(newFarSlide, currentList[newFarIdx], false);
   }
 
   function startPlayerAt(i) {
@@ -538,10 +533,12 @@
     if (animating) return;
     animating = true;
     const track = document.getElementById('carousel');
+    const slides = getSlides();
     const targetVW = dir > 0 ? -200 : 0;
     const targetIdx = (idx + dir + currentList.length) % currentList.length;
     if (!isImg(currentList[targetIdx])) {
-      document.getElementById(dir > 0 ? 'vid-next' : 'vid-prev').play().catch(() => {});
+      const incomingSlide = dir > 0 ? slides[2] : slides[0];
+      incomingSlide.querySelector('video').play().catch(() => {});
     }
     track.style.transition = 'transform 0.25s cubic-bezier(0.25, 1, 0.5, 1)';
     track.style.transform = `translate3d(${targetVW}vw, 0, 0)`;
@@ -604,6 +601,4 @@
   }, { passive: true });
 </script>
 </body>
-</html>
-
 </html>
