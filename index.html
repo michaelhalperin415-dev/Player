@@ -25,7 +25,8 @@
   .thumb-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .thumb-badge { position: absolute; bottom: 5px; right: 6px; background: rgba(0,0,0,0.65); padding: 2px 6px; border-radius: 6px; font-size: 11px; font-weight: 600; }
   #player-wrap { display: none; position: fixed; inset: 0; background: #000; z-index: 100; touch-action: none; }
-  video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #card-stage { width: 100%; height: 100%; will-change: transform, opacity; }
+  video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
   #top-bar { position: absolute; top: calc(env(safe-area-inset-top, 16px) + 8px); left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; z-index: 10; transition: opacity 0.25s; }
   .pill { background: rgba(28,28,30,0.75); backdrop-filter: blur(10px); color: #fff; border: none; padding: 8px 14px; border-radius: 20px; font-size: 14px; font-weight: 600; }
   #controls { position: absolute; bottom: calc(env(safe-area-inset-bottom, 16px) + 16px); left: 16px; right: 16px; display: flex; justify-content: space-between; gap: 12px; z-index: 10; transition: opacity 0.25s; }
@@ -59,16 +60,20 @@
   <div id="top-bar">
     <button class="pill" onclick="closePlayer()">✕ Grid</button>
     <span class="pill" id="counter">1 / 1</span>
-    <button class="pill" onclick="toggleClean()">Full Screen</button>
+    <button class="pill" style="background:rgba(255,69,58,0.85);" onclick="deleteCurrentVid()">Delete</button>
   </div>
-  <video id="vid" loop playsinline onclick="toggleClean()"></video>
+  <div id="card-stage">
+    <video id="vid" loop playsinline onclick="toggleClean()"></video>
+  </div>
   <div id="controls">
-    <button onclick="prevVid()">◀ Prev</button>
-    <button onclick="nextVid()">Next ▶</button>
+    <button onclick="animateSwitch(-1)">◀ Prev</button>
+    <button onclick="animateSwitch(1)">Next ▶</button>
   </div>
 </div>
 <script>
-  let db, activeFolder = '', currentList = [], idx = 0, startX = 0, startY = 0;
+  let db, activeFolder = '', currentList = [], idx = 0, selectMode = false, selectedIds = new Set();
+  let startX = 0, startY = 0, curX = 0, curY = 0, dragging = false, lockAxis = null;
+
   const req = indexedDB.open('PrivateVideoVault', 2);
   req.onupgradeneeded = e => {
     const d = e.target.result;
@@ -89,26 +94,17 @@
   function captureFrame(file) {
     return new Promise((resolve) => {
       const v = document.createElement('video');
-      v.muted = true;
-      v.playsInline = true;
-      v.setAttribute('playsinline', '');
+      v.muted = true; v.playsInline = true; v.setAttribute('playsinline', '');
       v.style.cssText = 'position:fixed; top:0; left:0; width:2px; height:2px; opacity:0.01; pointer-events:none; z-index:-1;';
       document.body.appendChild(v);
       const url = URL.createObjectURL(file);
       v.src = url;
-
       let done = false;
       const finish = (thumb, dur) => {
         if (done) return;
-        done = true;
-        v.pause();
-        URL.revokeObjectURL(url);
-        v.remove();
-        resolve({ thumb, dur });
+        done = true; v.pause(); URL.revokeObjectURL(url); v.remove(); resolve({ thumb, dur });
       };
-
       setTimeout(() => finish('', ''), 4000);
-
       v.onloadeddata = () => {
         v.play().then(() => {
           setTimeout(() => {
@@ -132,11 +128,9 @@
     const files = Array.from(e.target.files).filter(f => f.type.startsWith('video/'));
     if (!files.length) return;
     files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-
     const status = document.createElement('div');
     status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; z-index:999; font-size:18px; font-weight:600;';
     document.body.appendChild(status);
-
     for (let i = 0; i < files.length; i++) {
       status.textContent = `Importing ${i + 1} / ${files.length}...`;
       const { thumb, dur } = await captureFrame(files[i]);
@@ -146,13 +140,11 @@
         tx.oncomplete = res;
       });
     }
-
     status.remove();
     e.target.value = '';
     renderFolders();
     if (document.getElementById('grid-view').style.display === 'flex') openFolder(activeFolder);
   });
-
   function renderFolders() {
     const tx = db.transaction('videos', 'readonly');
     tx.objectStore('videos').getAll().onsuccess = e => {
@@ -188,15 +180,36 @@
 
   function openFolder(name) {
     activeFolder = name;
+    selectMode = false;
+    selectedIds.clear();
     const tx = db.transaction('videos', 'readonly');
     tx.objectStore('videos').index('folder').getAll(IDBKeyRange.only(name)).onsuccess = e => {
       currentList = e.target.result;
-      if (!currentList.length) return;
+      if (!currentList.length) { backToFolders(); return; }
       document.getElementById('home').style.display = 'none';
       document.getElementById('grid-view').style.display = 'flex';
-      document.getElementById('grid-title').textContent = name;
+      updateGridHeader();
       renderGrid();
     };
+  }
+
+  function updateGridHeader() {
+    const hdr = document.querySelector('#grid-view .header');
+    if (selectMode) {
+      hdr.innerHTML = `<button class="btn btn-gray" onclick="toggleSelect()">Cancel</button><h3 style="flex:1; text-align:center; font-size:15px;">${selectedIds.size} Selected</h3><button class="btn btn-red" style="padding:10px 14px; font-size:14px;" onclick="deleteSelected()">Delete</button>`;
+    } else {
+      hdr.innerHTML = `<button class="btn btn-gray" onclick="backToFolders()">‹ Folders</button><h3 style="flex:1; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${activeFolder}</h3><div style="display:flex; gap:6px;"><button class="btn btn-gray" style="padding:10px 12px; font-size:14px;" onclick="toggleSelect()">Select</button><button class="btn" style="padding:10px 12px; font-size:14px;" onclick="addMore(activeFolder)">+ Add</button></div>`;
+    }
+  }
+
+  function toggleSelect() { selectMode = !selectMode; selectedIds.clear(); updateGridHeader(); renderGrid(); }
+
+  function deleteSelected() {
+    if (!selectedIds.size || !confirm(`Delete ${selectedIds.size} selected video(s)?`)) return;
+    const tx = db.transaction('videos', 'readwrite');
+    const store = tx.objectStore('videos');
+    selectedIds.forEach(id => store.delete(id));
+    tx.oncomplete = () => openFolder(activeFolder);
   }
 
   function renderGrid() {
@@ -205,20 +218,28 @@
     currentList.forEach((item, i) => {
       const cell = document.createElement('div');
       cell.className = 'thumb-item';
-      cell.onclick = () => startPlayerAt(i);
+      const isSel = selectedIds.has(item.id);
+      if (isSel) cell.style.outline = '3px solid #ff453a';
+      cell.onclick = () => {
+        if (selectMode) {
+          isSel ? selectedIds.delete(item.id) : selectedIds.add(item.id);
+          updateGridHeader(); renderGrid();
+        } else { startPlayerAt(i); }
+      };
       if (item.thumb) {
         const img = document.createElement('img');
         img.src = item.thumb;
+        if (isSel) img.style.opacity = '0.55';
         cell.appendChild(img);
       }
       const badge = document.createElement('span');
       badge.className = 'thumb-badge';
-      badge.textContent = item.dur || (i + 1);
+      badge.textContent = isSel ? '✓' : (item.dur || (i + 1));
+      if (isSel) badge.style.background = '#ff453a';
       cell.appendChild(badge);
       grid.appendChild(cell);
     });
   }
-
   function backToFolders() {
     document.getElementById('thumb-grid').innerHTML = '';
     document.getElementById('grid-view').style.display = 'none';
@@ -230,8 +251,25 @@
     idx = i;
     document.getElementById('grid-view').style.display = 'none';
     const w = document.getElementById('player-wrap');
-    w.style.display = 'block'; w.classList.add('clean-mode');
+    const stage = document.getElementById('card-stage');
+    stage.style.transition = 'none';
+    stage.style.transform = 'translate3d(0,0,0) rotate(0deg)';
+    stage.style.opacity = '1';
+    w.style.display = 'block';
+    w.classList.add('clean-mode');
     loadVid();
+  }
+
+  function deleteCurrentVid() {
+    if (!confirm('Remove this video from the folder?')) return;
+    const target = currentList[idx];
+    const tx = db.transaction('videos', 'readwrite');
+    tx.objectStore('videos').delete(target.id);
+    tx.oncomplete = () => {
+      currentList.splice(idx, 1);
+      if (!currentList.length) { closePlayer(); backToFolders(); }
+      else { idx = idx % currentList.length; loadVid(); }
+    };
   }
 
   function loadVid() {
@@ -246,18 +284,79 @@
     const vid = document.getElementById('vid');
     vid.pause(); if (vid.src) URL.revokeObjectURL(vid.src);
     document.getElementById('player-wrap').style.display = 'none';
-    document.getElementById('grid-view').style.display = 'flex';
+    openFolder(activeFolder);
   }
 
-  function nextVid() { idx = (idx + 1) % currentList.length; loadVid(); }
-  function prevVid() { idx = (idx - 1 + currentList.length) % currentList.length; loadVid(); }
+  function animateSwitch(dir) {
+    const stage = document.getElementById('card-stage');
+    const outX = dir > 0 ? -window.innerWidth * 1.1 : window.innerWidth * 1.1;
+    const outRot = dir > 0 ? -12 : 12;
+    stage.style.transition = 'transform 0.22s ease-out, opacity 0.22s ease-out';
+    stage.style.transform = `translate3d(${outX}px, 0, 0) rotate(${outRot}deg)`;
+    stage.style.opacity = '0.4';
+    setTimeout(() => {
+      idx = (idx + dir + currentList.length) % currentList.length;
+      loadVid();
+      stage.style.transition = 'none';
+      stage.style.transform = `translate3d(${-outX * 0.35}px, 0, 0) rotate(${-outRot * 0.3}deg)`;
+      stage.style.opacity = '0';
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          stage.style.transition = 'transform 0.22s ease-out, opacity 0.2s ease-out';
+          stage.style.transform = 'translate3d(0,0,0) rotate(0deg)';
+          stage.style.opacity = '1';
+        });
+      });
+    }, 200);
+  }
+
   function toggleClean() { document.getElementById('player-wrap').classList.toggle('clean-mode'); }
 
   const wrap = document.getElementById('player-wrap');
-  wrap.addEventListener('touchstart', e => { startX = e.touches[0].clientX; startY = e.touches[0].clientY; }, { passive: true });
-  wrap.addEventListener('touchend', e => {
-    const dx = startX - e.changedTouches[0].clientX, dy = startY - e.changedTouches[0].clientY;
-    if (Math.abs(dx) > 50 || Math.abs(dy) > 50) Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? nextVid() : prevVid()) : (dy > 0 ? nextVid() : prevVid());
+  const stage = document.getElementById('card-stage');
+
+  wrap.addEventListener('touchstart', e => {
+    if (e.target.tagName === 'BUTTON') return;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+    curX = 0; curY = 0;
+    dragging = true;
+    lockAxis = null;
+    stage.style.transition = 'none';
+  }, { passive: true });
+
+  wrap.addEventListener('touchmove', e => {
+    if (!dragging) return;
+    curX = e.touches[0].clientX - startX;
+    curY = e.touches[0].clientY - startY;
+    if (!lockAxis && (Math.abs(curX) > 10 || Math.abs(curY) > 10)) {
+      lockAxis = Math.abs(curX) >= Math.abs(curY) ? 'x' : 'y';
+    }
+    if (lockAxis === 'x') {
+      const rot = (curX / window.innerWidth) * 14;
+      stage.style.transform = `translate3d(${curX}px, ${Math.abs(curX) * 0.06}px, 0) rotate(${rot}deg)`;
+    } else if (lockAxis === 'y' && curY > 0) {
+      const scale = Math.max(0.82, 1 - curY / 1000);
+      stage.style.transform = `translate3d(0, ${curY}px, 0) scale(${scale})`;
+      stage.style.opacity = `${Math.max(0.35, 1 - curY / 450)}`;
+    }
+  }, { passive: true });
+
+  wrap.addEventListener('touchend', () => {
+    if (!dragging) return;
+    dragging = false;
+    if (lockAxis === 'x' && Math.abs(curX) > 75) {
+      animateSwitch(curX < 0 ? 1 : -1);
+    } else if (lockAxis === 'y' && curY > 110) {
+      stage.style.transition = 'transform 0.2s ease-out, opacity 0.2s ease-out';
+      stage.style.transform = `translate3d(0, ${window.innerHeight}px, 0) scale(0.8)`;
+      stage.style.opacity = '0';
+      setTimeout(closePlayer, 190);
+    } else {
+      stage.style.transition = 'transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease-out';
+      stage.style.transform = 'translate3d(0,0,0) rotate(0deg) scale(1)';
+      stage.style.opacity = '1';
+    }
   }, { passive: true });
 </script>
 </body>
