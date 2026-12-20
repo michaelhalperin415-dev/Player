@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Vault Player</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
+  body { background: #000; color: #fff; font-family: -apple-system, sans-serif; height: 100dvh; overflow: hidden; }
+  #home { height: 100dvh; overflow-y: auto; padding: calc(env(safe-area-inset-top, 20px) + 16px) 20px 40px; display: flex; flex-direction: column; gap: 16px; }
+  .header { display: flex; justify-content: space-between; align-items: center; }
+  .btn { background: #0a84ff; color: #fff; border: none; padding: 12px 18px; border-radius: 12px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .btn-red { background: #ff453a; padding: 8px 12px; font-size: 13px; }
+  .folder-card { background: #1c1c1e; padding: 16px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; }
+  .folder-info { flex: 1; cursor: pointer; }
+  .folder-name { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
+  .folder-count { font-size: 13px; color: #8e8e93; }
+  #player-wrap { display: none; position: fixed; inset: 0; background: #000; z-index: 100; touch-action: none; }
+  video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #top-bar { position: absolute; top: calc(env(safe-area-inset-top, 16px) + 8px); left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; z-index: 10; transition: opacity 0.25s; }
+  .pill { background: rgba(28,28,30,0.75); backdrop-filter: blur(10px); color: #fff; border: none; padding: 8px 14px; border-radius: 20px; font-size: 14px; font-weight: 600; }
+  #controls { position: absolute; bottom: calc(env(safe-area-inset-bottom, 16px) + 16px); left: 16px; right: 16px; display: flex; justify-content: space-between; gap: 12px; z-index: 10; transition: opacity 0.25s; }
+  #controls button { flex: 1; padding: 14px; border-radius: 14px; border: none; background: rgba(28,28,30,0.75); backdrop-filter: blur(10px); color: #fff; font-size: 16px; font-weight: 600; }
+  .clean-mode #top-bar, .clean-mode #controls { opacity: 0; pointer-events: none; }
+  input[type="file"] { display: none; }
+</style>
+</head>
+<body>
+
+<div id="home">
+  <div class="header">
+    <h2>Saved Folders</h2>
+    <button class="btn" onclick="createFolder()">+ Add Folder</button>
+  </div>
+  <p style="color:#8e8e93; font-size:13px;">Videos stay saved permanently inside this app. Tap a folder to play.</p>
+  <div id="folder-list"></div>
+  <input type="file" id="picker" multiple accept="video/*">
+</div>
+
+<div id="player-wrap">
+  <div id="top-bar">
+    <button class="pill" onclick="closePlayer()">✕ Folders</button>
+    <span class="pill" id="counter">1 / 1</span>
+    <button class="pill" onclick="toggleClean()">Full Screen</button>
+  </div>
+  <video id="vid" loop playsinline onclick="toggleClean()"></video>
+  <div id="controls">
+    <button onclick="prevVid()">◀ Prev</button>
+    <button onclick="nextVid()">Next ▶</button>
+  </div>
+</div>
+
+<script>
+  let db, activeFolder = '', currentList = [], idx = 0, startX = 0, startY = 0;
+  const req = indexedDB.open('PrivateVideoVault', 1);
+  req.onupgradeneeded = e => {
+    const d = e.target.result;
+    if (!d.objectStoreNames.contains('videos')) {
+      const store = d.createObjectStore('videos', { keyPath: 'id', autoIncrement: true });
+      store.createIndex('folder', 'folder', { unique: false });
+    }
+  };
+  req.onsuccess = e => { db = e.target.result; renderFolders(); };
+
+  function createFolder() {
+    const name = prompt('Enter folder name:');
+    if (!name || !name.trim()) return;
+    activeFolder = name.trim();
+    document.getElementById('picker').click();
+  }
+
+  document.getElementById('picker').addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files).filter(f => f.type.startsWith('video/'));
+    if (!files.length) return;
+    files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const tx = db.transaction('videos', 'readwrite');
+    const store = tx.objectStore('videos');
+    for (const f of files) {
+      store.add({ folder: activeFolder, name: f.name, blob: f });
+    }
+    tx.oncomplete = () => { e.target.value = ''; renderFolders(); };
+  });
+
+  function renderFolders() {
+    const tx = db.transaction('videos', 'readonly');
+    const store = tx.objectStore('videos');
+    const allReq = store.getAll();
+    allReq.onsuccess = () => {
+      const counts = {};
+      allReq.result.forEach(item => { counts[item.folder] = (counts[item.folder] || 0) + 1; });
+      const list = document.getElementById('folder-list');
+      list.innerHTML = '';
+      const names = Object.keys(counts);
+      if (!names.length) {
+        list.innerHTML = '<p style="color:#666; text-align:center; margin-top:40px;">No folders yet. Tap "+ Add Folder" to import videos.</p>';
+        return;
+      }
+      names.forEach(name => {
+        const card = document.createElement('div');
+        card.className = 'folder-card';
+        card.innerHTML = `
+          <div class="folder-info" onclick="openFolder('${name.replace(/'/g, "\\'")}')">
+            <div class="folder-name">${name}</div>
+            <div class="folder-count">${counts[name]} videos</div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="btn" style="padding:8px 12px; font-size:13px;" onclick="addMore('${name.replace(/'/g, "\\'")}')">+ Add</button>
+            <button class="btn btn-red" onclick="deleteFolder('${name.replace(/'/g, "\\'")}')">Delete</button>
+          </div>`;
+        list.appendChild(card);
+      });
+    };
+  }
+
+  function addMore(name) { activeFolder = name; document.getElementById('picker').click(); }
+
+  function deleteFolder(name) {
+    if (!confirm(`Delete "${name}" and all its videos from this player?`)) return;
+    const tx = db.transaction('videos', 'readwrite');
+    const store = tx.objectStore('videos');
+    const index = store.index('folder');
+    index.openCursor(IDBKeyRange.only(name)).onsuccess = e => {
+      const cursor = e.target.result;
+      if (cursor) { cursor.delete(); cursor.continue(); }
+    };
+    tx.oncomplete = () => renderFolders();
+  }
+
+  function openFolder(name) {
+    const tx = db.transaction('videos', 'readonly');
+    const index = tx.objectStore('videos').index('folder');
+    index.getAll(IDBKeyRange.only(name)).onsuccess = e => {
+      currentList = e.target.result;
+      if (!currentList.length) return;
+      idx = 0;
+      document.getElementById('home').style.display = 'none';
+      const wrap = document.getElementById('player-wrap');
+      wrap.style.display = 'block';
+      wrap.classList.add('clean-mode');
+      loadVid();
+    };
+  }
+
+  function loadVid() {
+    const vid = document.getElementById('vid');
+    if (vid.src) URL.revokeObjectURL(vid.src);
+    vid.src = URL.createObjectURL(currentList[idx].blob);
+    document.getElementById('counter').textContent = `${idx + 1} / ${currentList.length}`;
+    vid.play().catch(() => {});
+  }
+
+  function closePlayer() {
+    const vid = document.getElementById('vid');
+    vid.pause();
+    if (vid.src) URL.revokeObjectURL(vid.src);
+    document.getElementById('player-wrap').style.display = 'none';
+    document.getElementById('home').style.display = 'flex';
+  }
+
+  function nextVid() { idx = (idx + 1) % currentList.length; loadVid(); }
+  function prevVid() { idx = (idx - 1 + currentList.length) % currentList.length; loadVid(); }
+  function toggleClean() { document.getElementById('player-wrap').classList.toggle('clean-mode'); }
+
+  const wrap = document.getElementById('player-wrap');
+  wrap.addEventListener('touchstart', e => { startX = e.touches[0].clientX; startY = e.touches[0].clientY; }, { passive: true });
+  wrap.addEventListener('touchend', e => {
+    const dx = startX - e.changedTouches[0].clientX;
+    const dy = startY - e.changedTouches[0].clientY;
+    if (Math.abs(dx) > 50 || Math.abs(dy) > 50) {
+      Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? nextVid() : prevVid()) : (dy > 0 ? nextVid() : prevVid());
+    }
+  }, { passive: true });
+</script>
+</body>
+</html>
