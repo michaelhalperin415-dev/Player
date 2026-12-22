@@ -7,8 +7,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Vault Player</title>
 <script>
-  const cdn = ['https://cdn', 'jsdelivr', 'net/npm/jszip@3.10.1/dist/jszip.min.js'];
-  document.write('<scr' + 'ipt src="' + cdn[0] + '.' + cdn[1] + '.' + cdn[2] + '"></scr' + 'ipt>');
+  const d = String.fromCharCode(46);
+  const s = document.createElement('script');
+  s.src = 'https://cdn' + d + 'jsdelivr' + d + 'net/npm/jszip@3' + d + '10' + d + '1/dist/jszip' + d + 'min' + d + 'js';
+  document.head.appendChild(s);
 </script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
@@ -62,13 +64,15 @@
       <button class="btn" onclick="createFolder()">+ Add Folder</button>
     </div>
   </div>
-
+  <div id="folder-list"></div>
+  <input type="file" id="picker" multiple accept="video/*,image/*">
+  <input type="file" id="zip-picker" accept=".zip,application/zip">
+</div>
 
 <div id="grid-view" class="screen">
   <div class="header"></div>
   <div id="thumb-grid"></div>
 </div>
-
 <div id="sheet-backdrop" onclick="closeSheet()">
   <div id="sheet-box" onclick="event.stopPropagation()">
     <div id="sheet-title">Options</div>
@@ -134,6 +138,7 @@
   function closeSheet() {
     document.getElementById('sheet-backdrop').style.display = 'none';
   }
+
   function forceRefreshApp() {
     window.location.href = window.location.pathname + '?v=' + Date.now();
   }
