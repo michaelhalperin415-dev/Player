@@ -56,15 +56,13 @@
 <div id="home" class="screen">
   <div class="header">
     <h2>Saved Folders</h2>
-    <div style="display:flex; gap:6px;">
+    <div style="display:flex; gap:6px; align-items:center;">
+      <button class="btn btn-gray" style="padding:9px 11px;" onclick="forceRefreshApp()" title="Update App">🔄</button>
       <button class="btn btn-gray" onclick="document.getElementById('zip-picker').click()">+ Import ZIP</button>
       <button class="btn" onclick="createFolder()">+ Add Folder</button>
     </div>
   </div>
-  <div id="folder-list"></div>
-  <input type="file" id="picker" multiple accept="video/*,image/*">
-  <input type="file" id="zip-picker" accept=".zip,application/zip">
-</div>
+
 
 <div id="grid-view" class="screen">
   <div class="header"></div>
@@ -135,6 +133,9 @@
 
   function closeSheet() {
     document.getElementById('sheet-backdrop').style.display = 'none';
+  }
+  function forceRefreshApp() {
+    window.location.href = window.location.pathname + '?v=' + Date.now();
   }
   function createFolder() {
     const name = prompt('Enter folder name:');
