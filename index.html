@@ -35,6 +35,7 @@
   .thumb-badge { position: absolute; bottom: 5px; right: 6px; background: rgba(0,0,0,0.65); padding: 2px 6px; border-radius: 6px; font-size: 11px; font-weight: 600; }
   .fav-dot { position: absolute; top: 5px; left: 6px; font-size: 12px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); }
   .reorder-active { transform: scale(0.95); }
+  #scroll-fab { display: none; position: fixed; bottom: calc(env(safe-area-inset-bottom, 16px) + 18px); right: 18px; width: 44px; height: 44px; border-radius: 50%; background: rgba(44,44,46,0.88); backdrop-filter: blur(10px); color: #fff; border: 1px solid rgba(255,255,255,0.15); font-size: 18px; font-weight: 700; z-index: 90; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
   #sheet-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 300; align-items: flex-end; justify-content: center; }
   #sheet-box { width: 100%; max-width: 500px; background: #1c1c1e; border-radius: 20px 20px 0 0; padding: 18px 16px calc(env(safe-area-inset-bottom, 16px) + 16px); display: flex; flex-direction: column; gap: 10px; }
   #sheet-title { text-align: center; font-size: 14px; color: #8e8e93; font-weight: 600; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -72,6 +73,7 @@
 <div id="grid-view" class="screen">
   <div class="header"></div>
   <div id="thumb-grid"></div>
+  <button id="scroll-fab" onclick="handleScrollFab()">⬇</button>
 </div>
 <div id="sheet-backdrop" onclick="closeSheet()">
   <div id="sheet-box" onclick="event.stopPropagation()">
@@ -208,7 +210,7 @@
     });
   }
 
-  async function importFileObjects(fileObjs, folderName) {
+  async function importFileObjects(fileObjs, folderName, isFromBackup = false) {
     const status = document.createElement('div');
     status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; z-index:999; font-size:18px; font-weight:600;';
     status.textContent = `Saving ${fileObjs.length} items...`;
@@ -222,7 +224,7 @@
       }
       await new Promise((res) => {
         const tx = db.transaction('videos', 'readwrite');
-        tx.objectStore('videos').add({ folder: folderName, name: fileObjs[i].name, type: fileObjs[i].type, blob: fileObjs[i].blob, thumb, dur, ord: nextOrd++, fav: false });
+        tx.objectStore('videos').add({ folder: folderName, name: fileObjs[i].name, type: fileObjs[i].type, blob: fileObjs[i].blob, thumb, dur, ord: nextOrd++, fav: false, backedUp: isFromBackup });
         tx.oncomplete = res;
       });
     }
@@ -234,7 +236,7 @@
     const files = Array.from(e.target.files).filter(f => f.type.startsWith('video/') || f.type.startsWith('image/'));
     if (!files.length) return;
     files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    await importFileObjects(files.map(f => ({ name: f.name, type: f.type, blob: f })), activeFolder);
+    await importFileObjects(files.map(f => ({ name: f.name, type: f.type, blob: f })), activeFolder, false);
     e.target.value = '';
   });
 
@@ -242,8 +244,8 @@
     const file = e.target.files.item(0);
     if (!file) return;
     if (typeof JSZip === 'undefined') { alert('Connect to internet once to load the ZIP tool.'); return; }
-    const defaultName = file.name.replace(/_backup\.zip$/i, '').replace(/\.zip$/i, '');
-    const folderName = prompt('Name for restored folder:', defaultName);
+    const defaultName = file.name.replace(/_NewItems.*\.zip$/i, '').replace(/_Part\d+of\d+\.zip$/i, '').replace(/_backup\.zip$/i, '').replace(/\.zip$/i, '');
+    const folderName = prompt('Name for restored folder (use same name to combine parts):', defaultName);
     if (!folderName || !folderName.trim()) { e.target.value = ''; return; }
     const zip = await JSZip.loadAsync(file);
     const entries = Object.values(zip.files).filter(z => !z.dir && /\.(mp4|mov|m4v|webm|jpg|jpeg|png|webp|gif)$/i.test(z.name));
@@ -255,7 +257,7 @@
       const rawBlob = await z.async('blob');
       extracted.push({ name: z.name.split('/').pop(), type: mime, blob: new Blob([rawBlob], { type: mime }) });
     }
-    if (extracted.length) await importFileObjects(extracted, folderName.trim());
+    if (extracted.length) await importFileObjects(extracted, folderName.trim(), true);
     e.target.value = '';
   });
 
@@ -286,12 +288,14 @@
       }
       names.forEach(name => {
         const items = groups[name].sort((a, b) => (a.ord ?? a.id) - (b.ord ?? b.id));
+        const newCount = items.filter(x => !x.backedUp).length;
         const cover = items.find(x => x.thumb)?.thumb || '';
         const safe = name.replace(/'/g, "\\'");
         const card = document.createElement('div');
         card.className = 'folder-card';
         const imgTag = cover ? `<img class="folder-cover" src="${cover}" onclick="openFolder('${safe}')">` : `<div class="folder-cover" onclick="openFolder('${safe}')"></div>`;
-        card.innerHTML = `${imgTag}<div class="folder-info" onclick="openFolder('${safe}')"><div class="folder-name">${name}</div><div class="folder-count">${items.length} items</div></div><button class="gear-btn" onclick="openFolderMenu('${safe}')">⚙️</button>`;
+        const subText = newCount > 0 ? `${items.length} items (${newCount} new)` : `${items.length} items`;
+        card.innerHTML = `${imgTag}<div class="folder-info" onclick="openFolder('${safe}')"><div class="folder-name">${name}</div><div class="folder-count">${subText}</div></div><button class="gear-btn" onclick="openFolderMenu('${safe}')">⚙️</button>`;
         list.appendChild(card);
       });
     };
@@ -299,8 +303,9 @@
 
   function openFolderMenu(name) {
     openSheet(name, [
+      { label: 'Backup New Items Only', action: () => exportFolderZip(name, true) },
+      { label: 'Backup Full Folder as ZIP', action: () => exportFolderZip(name, false) },
       { label: 'Rename Folder', action: () => renameFolder(name) },
-      { label: 'Backup Folder as ZIP', action: () => exportFolderZip(name) },
       { label: 'Delete Folder', danger: true, action: () => deleteFolder(name) }
     ]);
   }
@@ -321,35 +326,52 @@
     tx.oncomplete = () => renderFolders();
   }
 
-  function exportFolderZip(name) {
+  function exportFolderZip(name, onlyNew) {
     if (typeof JSZip === 'undefined') { alert('Connect to internet once to load the ZIP backup tool.'); return; }
     const tx = db.transaction('videos', 'readonly');
     tx.objectStore('videos').index('folder').getAll(IDBKeyRange.only(name)).onsuccess = async e => {
-      const items = e.target.result.sort((a, b) => (a.ord ?? a.id) - (b.ord ?? b.id));
-      if (!items.length) return;
+      let items = e.target.result.sort((a, b) => (a.ord ?? a.id) - (b.ord ?? b.id));
+      if (onlyNew) items = items.filter(x => !x.backedUp);
+      if (!items.length) {
+        alert(onlyNew ? 'All items in this folder are already backed up!' : 'Folder is empty.');
+        return;
+      }
+      const chunkSize = 100;
+      const totalParts = Math.ceil(items.length / chunkSize);
+      const cleanName = name.replace(/[^a-z0-9_-]/gi, '_');
+      const tag = onlyNew ? 'NewItems' : 'backup';
       const status = document.createElement('div');
       status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.88); display:flex; align-items:center; justify-content:center; z-index:999; font-size:17px; font-weight:600; text-align:center; padding:20px;';
-      status.textContent = `Bundling ${items.length} items into ZIP...`;
       document.body.appendChild(status);
       try {
-        const zip = new JSZip();
-        items.forEach((item, idx) => {
-          const ext = (item.name && item.name.includes('.')) ? item.name.split('.').pop() : (isImg(item) ? 'jpg' : 'mp4');
-          const pad = String(idx + 1).padStart(3, '0');
-          zip.file(`${pad}_${item.name || ('item.' + ext)}`, item.blob);
-        });
-        const content = await zip.generateAsync({ type: 'blob', compression: 'STORE' }, meta => {
-          status.textContent = `Creating backup ZIP: ${Math.round(meta.percent)}%`;
-        });
-        const a = document.createElement('a');
-        const url = URL.createObjectURL(content);
-        a.href = url;
-        a.download = `${name.replace(/[^a-z0-9_-]/gi, '_')}_backup.zip`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 10000);
-      } catch (err) { alert('Backup failed—try exporting a smaller folder if storage is low.'); }
+        for (let p = 0; p < totalParts; p++) {
+          const slice = items.slice(p * chunkSize, (p + 1) * chunkSize);
+          const zip = new JSZip();
+          slice.forEach((item, idx) => {
+            const globalIdx = p * chunkSize + idx + 1;
+            const ext = (item.name && item.name.includes('.')) ? item.name.split('.').pop() : (isImg(item) ? 'jpg' : 'mp4');
+            const pad = String(globalIdx).padStart(3, '0');
+            zip.file(`${pad}_${item.name || ('item.' + ext)}`, item.blob);
+          });
+          const partLabel = totalParts > 1 ? `Part ${p + 1}/${totalParts}: ` : '';
+          const content = await zip.generateAsync({ type: 'blob', compression: 'STORE' }, meta => {
+            status.textContent = `Creating ${partLabel}${Math.round(meta.percent)}%`;
+          });
+          const a = document.createElement('a');
+          const url = URL.createObjectURL(content);
+          a.href = url;
+          a.download = totalParts > 1 ? `${cleanName}_${tag}_Part${p + 1}of${totalParts}.zip` : `${cleanName}_${tag}.zip`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+          if (p < totalParts - 1) await new Promise(r => setTimeout(r, 1200));
+        }
+        const writeTx = db.transaction('videos', 'readwrite');
+        const store = writeTx.objectStore('videos');
+        items.forEach(it => { it.backedUp = true; store.put(it); });
+        writeTx.oncomplete = () => renderFolders();
+      } catch (err) { alert('Backup failed—try moving some items to a smaller folder if storage is low.'); }
       status.remove();
     };
   }
@@ -515,6 +537,24 @@
     tx.oncomplete = () => openFolder(activeFolder);
   }
 
+  function updateScrollFab() {
+    const gv = document.getElementById('grid-view');
+    const fab = document.getElementById('scroll-fab');
+    if (gv.style.display !== 'flex' || currentList.length <= 18) { fab.style.display = 'none'; return; }
+    fab.style.display = 'flex';
+    fab.textContent = gv.scrollTop > 220 ? '⬆' : '⬇';
+  }
+
+  function handleScrollFab() {
+    const gv = document.getElementById('grid-view');
+    if (gv.scrollTop > 220) {
+      gv.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      if (renderedCount < currentList.length) appendGridBatch(currentList.length - renderedCount);
+      gv.scrollTo({ top: gv.scrollHeight, behavior: 'smooth' });
+    }
+  }
+
   function resetAndRenderGrid() {
     const grid = document.getElementById('thumb-grid');
     grid.innerHTML = '';
@@ -522,6 +562,7 @@
     thumbQueue = [];
     document.getElementById('grid-view').scrollTop = 0;
     appendGridBatch(45);
+    updateScrollFab();
   }
 
   function appendGridBatch(batchSize) {
@@ -587,12 +628,14 @@
   }
 
   document.getElementById('grid-view').addEventListener('scroll', function() {
+    updateScrollFab();
     if (renderedCount < currentList.length && this.scrollTop + this.clientHeight >= this.scrollHeight - 400) {
       appendGridBatch(45);
     }
   }, { passive: true });
   function backToFolders() {
     thumbQueue = [];
+    document.getElementById('scroll-fab').style.display = 'none';
     document.getElementById('thumb-grid').innerHTML = '';
     document.getElementById('grid-view').style.display = 'none';
     document.getElementById('home').style.display = 'flex';
@@ -698,6 +741,7 @@
 
   function startPlayerAt(i) {
     idx = i;
+    document.getElementById('scroll-fab').style.display = 'none';
     document.getElementById('grid-view').style.display = 'none';
     const w = document.getElementById('player-wrap');
     w.style.display = 'block';
