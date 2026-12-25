@@ -209,29 +209,49 @@
       };
     });
   }
-
   async function importFileObjects(fileObjs, folderName, isFromBackup = false) {
     const status = document.createElement('div');
-    status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; z-index:999; font-size:18px; font-weight:600;';
-    status.textContent = `Saving ${fileObjs.length} items...`;
+    status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; z-index:999; font-size:18px; font-weight:600; text-align:center; padding:20px;';
+    status.textContent = `Checking for duplicates...`;
     document.body.appendChild(status);
-    let nextOrd = currentList.length ? Math.max(...currentList.map(x => x.ord ?? x.id)) + 1 : Date.now();
-    for (let i = 0; i < fileObjs.length; i++) {
+
+    const existing = await new Promise(res => {
+      const tx = db.transaction('videos', 'readonly');
+      tx.objectStore('videos').index('folder').getAll(IDBKeyRange.only(folderName)).onsuccess = e => res(e.target.result);
+    });
+    const seen = new Set(existing.map(x => `${x.name}_${x.blob?.size || 0}`));
+    const uniqueFiles = [];
+    for (const f of fileObjs) {
+      const key = `${f.name}_${f.blob?.size || 0}`;
+      if (!seen.has(key)) { seen.add(key); uniqueFiles.push(f); }
+    }
+    const skipped = fileObjs.length - uniqueFiles.length;
+    if (!uniqueFiles.length) {
+      status.remove();
+      alert(`All ${skipped} selected item(s) are already in "${folderName}"!`);
+      return;
+    }
+
+    status.textContent = `Saving ${uniqueFiles.length} new items...`;
+    let nextOrd = existing.length ? Math.max(...existing.map(x => x.ord ?? x.id)) + 1 : Date.now();
+    for (let i = 0; i < uniqueFiles.length; i++) {
       let thumb = '', dur = '';
-      if (fileObjs[i].type && fileObjs[i].type.startsWith('image/')) {
-        const res = await capturePhotoThumb(fileObjs[i].blob);
+      if (uniqueFiles[i].type && uniqueFiles[i].type.startsWith('image/')) {
+        const res = await capturePhotoThumb(uniqueFiles[i].blob);
         thumb = res.thumb;
       }
       await new Promise((res) => {
         const tx = db.transaction('videos', 'readwrite');
-        tx.objectStore('videos').add({ folder: folderName, name: fileObjs[i].name, type: fileObjs[i].type, blob: fileObjs[i].blob, thumb, dur, ord: nextOrd++, fav: false, backedUp: isFromBackup });
+        tx.objectStore('videos').add({ folder: folderName, name: uniqueFiles[i].name, type: uniqueFiles[i].type, blob: uniqueFiles[i].blob, thumb, dur, ord: nextOrd++, fav: false, backedUp: isFromBackup });
         tx.oncomplete = res;
       });
     }
     status.remove();
+    if (skipped > 0) alert(`Added ${uniqueFiles.length} new item(s) and skipped ${skipped} duplicate(s).`);
     renderFolders();
     if (document.getElementById('grid-view').style.display === 'flex') openFolder(folderName);
   }
+
   document.getElementById('picker').addEventListener('change', async (e) => {
     const files = Array.from(e.target.files).filter(f => f.type.startsWith('video/') || f.type.startsWith('image/'));
     if (!files.length) return;
@@ -260,7 +280,6 @@
     if (extracted.length) await importFileObjects(extracted, folderName.trim(), true);
     e.target.value = '';
   });
-
   function renderFolders() {
     const tx = db.transaction('videos', 'readonly');
     tx.objectStore('videos').getAll().onsuccess = e => {
@@ -309,6 +328,7 @@
       { label: 'Delete Folder', danger: true, action: () => deleteFolder(name) }
     ]);
   }
+
   function renameFolder(oldName) {
     const newName = prompt('Rename folder:', oldName);
     if (!newName || !newName.trim() || newName.trim() === oldName) return;
@@ -325,7 +345,6 @@
     };
     tx.oncomplete = () => renderFolders();
   }
-
   function exportFolderZip(name, onlyNew) {
     if (typeof JSZip === 'undefined') { alert('Connect to internet once to load the ZIP backup tool.'); return; }
     const tx = db.transaction('videos', 'readonly');
@@ -336,7 +355,7 @@
         alert(onlyNew ? 'All items in this folder are already backed up!' : 'Folder is empty.');
         return;
       }
-      const chunkSize = 100;
+      const chunkSize = 25;
       const totalParts = Math.ceil(items.length / chunkSize);
       const cleanName = name.replace(/[^a-z0-9_-]/gi, '_');
       const tag = onlyNew ? 'NewItems' : 'backup';
@@ -418,7 +437,7 @@
     mode = 'view';
     selectedIds.clear();
     moveFromIdx = null;
-    thumbQueue = [];
+    thumbQueue.length = 0;
     const tx = db.transaction('videos', 'readonly');
     const store = tx.objectStore('videos');
     const reqItems = name === '__FAVORITES__' ? store.getAll() : store.index('folder').getAll(IDBKeyRange.only(name));
@@ -444,8 +463,25 @@
     items.push({ label: 'Sort: Newest First', action: () => sortChronological(true) });
     items.push({ label: 'Sort: Oldest First', action: () => sortChronological(false) });
     items.push({ label: 'Shuffle Order', action: () => shuffleFolder() });
+    if (!isFav) items.push({ label: 'Remove Duplicates', action: () => removeFolderDuplicates() });
     if (hasMissing) items.push({ label: 'Fix Missing Previews', action: () => repairMissingThumbs() });
     openSheet(isFav ? 'Favorites Options' : activeFolder, items);
+  }
+
+  function removeFolderDuplicates() {
+    const seen = new Set();
+    const dupIds = [];
+    currentList.forEach(item => {
+      const key = `${item.name}_${item.blob?.size || 0}`;
+      if (seen.has(key)) dupIds.push(item.id);
+      else seen.add(key);
+    });
+    if (!dupIds.length) { alert('No duplicates found in this folder!'); return; }
+    if (!confirm(`Remove ${dupIds.length} duplicate item(s) from "${activeFolder}"?`)) return;
+    const tx = db.transaction('videos', 'readwrite');
+    const store = tx.objectStore('videos');
+    dupIds.forEach(id => store.delete(id));
+    tx.oncomplete = () => openFolder(activeFolder);
   }
 
   function sortChronological(newestFirst) {
@@ -462,7 +498,6 @@
     if (activeFolder !== '__FAVORITES__') saveOrder();
     resetAndRenderGrid();
   }
-
   function moveSelectedToFolder() {
     if (!selectedIds.size) return;
     const dest = prompt(`Move ${selectedIds.size} item(s) to which folder? (Type an existing or new folder name):`);
@@ -536,7 +571,6 @@
     selectedIds.forEach(id => store.delete(id));
     tx.oncomplete = () => openFolder(activeFolder);
   }
-
   function updateScrollFab() {
     const gv = document.getElementById('grid-view');
     const fab = document.getElementById('scroll-fab');
@@ -559,7 +593,7 @@
     const grid = document.getElementById('thumb-grid');
     grid.innerHTML = '';
     renderedCount = 0;
-    thumbQueue = [];
+    thumbQueue.length = 0;
     document.getElementById('grid-view').scrollTop = 0;
     appendGridBatch(45);
     updateScrollFab();
@@ -608,7 +642,7 @@
       if (mode === 'reorder' || isSel || !isImg(item)) {
         badge = document.createElement('span');
         badge.className = 'thumb-badge';
-        if (mode === 'reorder') { badge.textContent = `#${i + 1}`; if (isMoveFrom) badge.style.background = '#0a84ff'; }
+        if (mode === 'reorder') { badge.textContent = '#' + (i + 1); if (isMoveFrom) badge.style.background = '#0a84ff'; }
         else if (isSel) { badge.textContent = '✓'; badge.style.background = '#ff453a'; }
         else { badge.textContent = item.dur || (i + 1); }
         cell.appendChild(badge);
@@ -634,7 +668,7 @@
     }
   }, { passive: true });
   function backToFolders() {
-    thumbQueue = [];
+    thumbQueue.length = 0;
     document.getElementById('scroll-fab').style.display = 'none';
     document.getElementById('thumb-grid').innerHTML = '';
     document.getElementById('grid-view').style.display = 'none';
