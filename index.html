@@ -212,7 +212,7 @@
   async function importFileObjects(fileObjs, folderName, isFromBackup = false) {
     const status = document.createElement('div');
     status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; z-index:999; font-size:18px; font-weight:600; text-align:center; padding:20px;';
-    status.textContent = `Checking for duplicates...`;
+    status.textContent = 'Checking for duplicates...';
     document.body.appendChild(status);
 
     const existing = await new Promise(res => {
@@ -346,55 +346,105 @@
     tx.oncomplete = () => renderFolders();
   }
   function exportFolderZip(name, onlyNew) {
-    if (typeof JSZip === 'undefined') { alert('Connect to internet once to load the ZIP backup tool.'); return; }
+    if (typeof JSZip === 'undefined') { alert('Connect to internet once to load the ZIP tool.'); return; }
     const tx = db.transaction('videos', 'readonly');
-    tx.objectStore('videos').index('folder').getAll(IDBKeyRange.only(name)).onsuccess = async e => {
-      let items = e.target.result.sort((a, b) => (a.ord ?? a.id) - (b.ord ?? b.id));
-      if (onlyNew) items = items.filter(x => !x.backedUp);
-      if (!items.length) {
+    const store = tx.objectStore('videos');
+    const keys = [];
+    store.index('folder').openKeyCursor(IDBKeyRange.only(name)).onsuccess = e => {
+      const c = e.target.result;
+      if (c) { keys.push(c.primaryKey); c.continue(); }
+    };
+    tx.oncomplete = async () => {
+      if (!keys.length) { alert('Folder is empty.'); return; }
+      const metaList = [];
+      for (const k of keys) {
+        const item = await new Promise(r => {
+          const t = db.transaction('videos', 'readonly');
+          t.objectStore('videos').get(k).onsuccess = ev => r(ev.target.result);
+        });
+        if (item && (!onlyNew || !item.backedUp)) {
+          metaList.push({ id: item.id, ord: item.ord ?? item.id });
+        }
+      }
+      metaList.sort((a, b) => a.ord - b.ord);
+      if (!metaList.length) {
         alert(onlyNew ? 'All items in this folder are already backed up!' : 'Folder is empty.');
         return;
       }
       const chunkSize = 25;
-      const totalParts = Math.ceil(items.length / chunkSize);
+      const totalParts = Math.ceil(metaList.length / chunkSize);
       const cleanName = name.replace(/[^a-z0-9_-]/gi, '_');
       const tag = onlyNew ? 'NewItems' : 'backup';
-      const status = document.createElement('div');
-      status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.88); display:flex; align-items:center; justify-content:center; z-index:999; font-size:17px; font-weight:600; text-align:center; padding:20px;';
-      document.body.appendChild(status);
-      try {
-        for (let p = 0; p < totalParts; p++) {
-          const slice = items.slice(p * chunkSize, (p + 1) * chunkSize);
+      let p = 0;
+
+      const buildNextPart = async () => {
+        const sliceMeta = metaList.slice(p * chunkSize, (p + 1) * chunkSize);
+        const status = document.createElement('div');
+        status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.9); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:999; font-size:17px; font-weight:600; text-align:center; padding:24px; gap:16px;';
+        status.textContent = `Preparing Part ${p + 1} of ${totalParts}...`;
+        document.body.appendChild(status);
+        try {
           const zip = new JSZip();
-          slice.forEach((item, idx) => {
+          for (let idx = 0; idx < sliceMeta.length; idx++) {
+            const item = await new Promise(r => {
+              const t = db.transaction('videos', 'readonly');
+              t.objectStore('videos').get(sliceMeta[idx].id).onsuccess = ev => r(ev.target.result);
+            });
+            if (!item) continue;
             const globalIdx = p * chunkSize + idx + 1;
             const ext = (item.name && item.name.includes('.')) ? item.name.split('.').pop() : (isImg(item) ? 'jpg' : 'mp4');
             const pad = String(globalIdx).padStart(3, '0');
             zip.file(`${pad}_${item.name || ('item.' + ext)}`, item.blob);
-          });
-          const partLabel = totalParts > 1 ? `Part ${p + 1}/${totalParts}: ` : '';
+          }
           const content = await zip.generateAsync({ type: 'blob', compression: 'STORE' }, meta => {
-            status.textContent = `Creating ${partLabel}${Math.round(meta.percent)}%`;
+            status.textContent = `Bundling Part ${p + 1} of ${totalParts}: ${Math.round(meta.percent)}%`;
           });
-          const a = document.createElement('a');
           const url = URL.createObjectURL(content);
-          a.href = url;
-          a.download = totalParts > 1 ? `${cleanName}_${tag}_Part${p + 1}of${totalParts}.zip` : `${cleanName}_${tag}.zip`;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 10000);
-          if (p < totalParts - 1) await new Promise(r => setTimeout(r, 1200));
+          const fileName = totalParts > 1 ? `${cleanName}_${tag}_Part${p + 1}of${totalParts}.zip` : `${cleanName}_${tag}.zip`;
+
+          status.innerHTML = `<div>Part ${p + 1} of ${totalParts} Ready</div>`;
+          const dlBtn = document.createElement('button');
+          dlBtn.className = 'btn';
+          dlBtn.style.cssText = 'padding:14px 22px; font-size:16px;';
+          dlBtn.textContent = `⬇ Download Part ${p + 1} of ${totalParts}`;
+          dlBtn.onclick = async () => {
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            for (const m of sliceMeta) {
+              await new Promise(r => {
+                const wt = db.transaction('videos', 'readwrite');
+                const st = wt.objectStore('videos');
+                st.get(m.id).onsuccess = ev => {
+                  const v = ev.target.result;
+                  if (v) { v.backedUp = true; st.put(v); }
+                };
+                wt.oncomplete = r;
+              });
+            }
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+            status.remove();
+            renderFolders();
+            p++;
+            if (p < totalParts) buildNextPart();
+          };
+          const cancelBtn = document.createElement('button');
+          cancelBtn.className = 'btn btn-gray';
+          cancelBtn.textContent = 'Stop After This';
+          cancelBtn.onclick = () => { URL.revokeObjectURL(url); status.remove(); renderFolders(); };
+          status.appendChild(dlBtn);
+          status.appendChild(cancelBtn);
+        } catch (err) {
+          status.remove();
+          alert('Backup error—try closing other apps to free memory.');
         }
-        const writeTx = db.transaction('videos', 'readwrite');
-        const store = writeTx.objectStore('videos');
-        items.forEach(it => { it.backedUp = true; store.put(it); });
-        writeTx.oncomplete = () => renderFolders();
-      } catch (err) { alert('Backup failed—try moving some items to a smaller folder if storage is low.'); }
-      status.remove();
+      };
+      buildNextPart();
     };
   }
-
   function addMore(name) { activeFolder = name; document.getElementById('picker').click(); }
 
   function deleteFolder(name) {
@@ -417,7 +467,7 @@
   async function processThumbQueue() {
     thumbBusy = true;
     while (thumbQueue.length) {
-      if (document.getElementById('grid-view').style.display !== 'flex') { thumbQueue = []; break; }
+      if (document.getElementById('grid-view').style.display !== 'flex') { thumbQueue.length = 0; break; }
       const { item, imgEl, badgeEl } = thumbQueue.shift();
       if (item.thumb) continue;
       const { thumb, dur } = await captureFrame(item.blob);
@@ -432,6 +482,7 @@
     }
     thumbBusy = false;
   }
+
   function openFolder(name) {
     activeFolder = name;
     mode = 'view';
@@ -452,7 +503,6 @@
       resetAndRenderGrid();
     };
   }
-
   function openGridMenu() {
     const isFav = activeFolder === '__FAVORITES__';
     const hasMissing = currentList.some(item => !item.thumb);
@@ -498,6 +548,7 @@
     if (activeFolder !== '__FAVORITES__') saveOrder();
     resetAndRenderGrid();
   }
+
   function moveSelectedToFolder() {
     if (!selectedIds.size) return;
     const dest = prompt(`Move ${selectedIds.size} item(s) to which folder? (Type an existing or new folder name):`);
@@ -535,7 +586,6 @@
     status.remove();
     openFolder(activeFolder);
   }
-
   function updateGridHeader() {
     const hdr = document.querySelector('#grid-view .header');
     const isFav = activeFolder === '__FAVORITES__';
@@ -571,6 +621,7 @@
     selectedIds.forEach(id => store.delete(id));
     tx.oncomplete = () => openFolder(activeFolder);
   }
+
   function updateScrollFab() {
     const gv = document.getElementById('grid-view');
     const fab = document.getElementById('scroll-fab');
@@ -598,7 +649,6 @@
     appendGridBatch(45);
     updateScrollFab();
   }
-
   function appendGridBatch(batchSize) {
     const grid = document.getElementById('thumb-grid');
     const end = Math.min(renderedCount + batchSize, currentList.length);
@@ -772,7 +822,6 @@
     const newFarIdx = (idx + dir + len) % len;
     fillSlide(newFarSlide, currentList[newFarIdx], false);
   }
-
   function startPlayerAt(i) {
     idx = i;
     document.getElementById('scroll-fab').style.display = 'none';
@@ -933,7 +982,7 @@
       setTimeout(() => { animating = false; closePlayer(); }, 220);
     } else {
       track.style.transition = 'transform 0.25s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.2s ease-out';
-      track.style.transform = 'translate3d(-100vw, 0, 0) scale(1)';
+      track.style.transform = `translate3d(-100vw, 0, 0) scale(1)`;
       track.style.opacity = '1';
     }
   }, { passive: true });
