@@ -324,9 +324,24 @@
     openSheet(name, [
       { label: 'Backup New Items Only', action: () => exportFolderZip(name, true) },
       { label: 'Backup Full Folder as ZIP', action: () => exportFolderZip(name, false) },
+      { label: 'Mark All as Backed Up', action: () => markFolderBackedUp(name) },
       { label: 'Rename Folder', action: () => renameFolder(name) },
       { label: 'Delete Folder', danger: true, action: () => deleteFolder(name) }
     ]);
+  }
+
+  function markFolderBackedUp(name) {
+    const tx = db.transaction('videos', 'readwrite');
+    tx.objectStore('videos').index('folder').openCursor(IDBKeyRange.only(name)).onsuccess = e => {
+      const cursor = e.target.result;
+      if (cursor) {
+        const val = cursor.value;
+        val.backedUp = true;
+        cursor.update(val);
+        cursor.continue();
+      }
+    };
+    tx.oncomplete = () => renderFolders();
   }
 
   function renameFolder(oldName) {
@@ -345,7 +360,7 @@
     };
     tx.oncomplete = () => renderFolders();
   }
-   function exportFolderZip(name, onlyNew) {
+  function exportFolderZip(name, onlyNew) {
     if (typeof JSZip === 'undefined') { alert('Connect to internet once to load the ZIP tool.'); return; }
     const tx = db.transaction('videos', 'readonly');
     const store = tx.objectStore('videos');
@@ -437,12 +452,13 @@
                 if (v) { v.backedUp = true; st.put(v); }
               };
             });
-
-            setTimeout(() => URL.revokeObjectURL(url), 15000);
-            status.remove();
-            p++;
-            if (p < totalParts) setTimeout(buildNextPart, 400);
-            else renderFolders();
+            wt.oncomplete = () => {
+              setTimeout(() => URL.revokeObjectURL(url), 15000);
+              status.remove();
+              p++;
+              if (p < totalParts) buildNextPart();
+              else renderFolders();
+            };
           };
           const cancelBtn = document.createElement('button');
           cancelBtn.className = 'btn btn-gray';
@@ -995,7 +1011,7 @@
       setTimeout(() => { animating = false; closePlayer(); }, 220);
     } else {
       track.style.transition = 'transform 0.25s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.2s ease-out';
-      track.style.transform = `translate3d(-100vw, 0, 0) scale(1)`;
+      track.style.transform = `translate3d(-100vw, 0, 0) scale(1)';
       track.style.opacity = '1';
     }
   }, { passive: true });
