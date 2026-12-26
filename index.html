@@ -345,7 +345,7 @@
     };
     tx.oncomplete = () => renderFolders();
   }
-  function exportFolderZip(name, onlyNew) {
+   function exportFolderZip(name, onlyNew) {
     if (typeof JSZip === 'undefined') { alert('Connect to internet once to load the ZIP tool.'); return; }
     const tx = db.transaction('videos', 'readonly');
     const store = tx.objectStore('videos');
@@ -363,7 +363,7 @@
           t.objectStore('videos').get(k).onsuccess = ev => r(ev.target.result);
         });
         if (item && (!onlyNew || !item.backedUp)) {
-          metaList.push({ id: item.id, ord: item.ord ?? item.id });
+          metaList.push({ id: item.id, ord: item.ord ?? item.id, size: item.blob?.size || 0 });
         }
       }
       metaList.sort((a, b) => a.ord - b.ord);
@@ -371,17 +371,31 @@
         alert(onlyNew ? 'All items in this folder are already backed up!' : 'Folder is empty.');
         return;
       }
-      const chunkSize = 25;
-      const totalParts = Math.ceil(metaList.length / chunkSize);
+
+      const maxBytes = 120 * 1024 * 1024;
+      const chunks = [];
+      let curChunk = [], curBytes = 0;
+      for (const m of metaList) {
+        if (curChunk.length > 0 && (curBytes + m.size > maxBytes || curChunk.length >= 25)) {
+          chunks.push(curChunk);
+          curChunk = [];
+          curBytes = 0;
+        }
+        curChunk.push(m);
+        curBytes += m.size;
+      }
+      if (curChunk.length) chunks.push(curChunk);
+
+      const totalParts = chunks.length;
       const cleanName = name.replace(/[^a-z0-9_-]/gi, '_');
       const tag = onlyNew ? 'NewItems' : 'backup';
-      let p = 0;
+      let p = 0, itemCounter = 0;
 
       const buildNextPart = async () => {
-        const sliceMeta = metaList.slice(p * chunkSize, (p + 1) * chunkSize);
+        const sliceMeta = chunks[p];
         const status = document.createElement('div');
-        status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.9); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:999; font-size:17px; font-weight:600; text-align:center; padding:24px; gap:16px;';
-        status.textContent = `Preparing Part ${p + 1} of ${totalParts}...`;
+        status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.92); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:999; font-size:17px; font-weight:600; text-align:center; padding:24px; gap:16px;';
+        status.textContent = `Bundling Part ${p + 1} of ${totalParts} (${sliceMeta.length} items)...`;
         document.body.appendChild(status);
         try {
           const zip = new JSZip();
@@ -391,49 +405,48 @@
               t.objectStore('videos').get(sliceMeta[idx].id).onsuccess = ev => r(ev.target.result);
             });
             if (!item) continue;
-            const globalIdx = p * chunkSize + idx + 1;
+            itemCounter++;
             const ext = (item.name && item.name.includes('.')) ? item.name.split('.').pop() : (isImg(item) ? 'jpg' : 'mp4');
-            const pad = String(globalIdx).padStart(3, '0');
+            const pad = String(itemCounter).padStart(3, '0');
             zip.file(`${pad}_${item.name || ('item.' + ext)}`, item.blob);
           }
           const content = await zip.generateAsync({ type: 'blob', compression: 'STORE' }, meta => {
-            status.textContent = `Bundling Part ${p + 1} of ${totalParts}: ${Math.round(meta.percent)}%`;
+            status.textContent = `Part ${p + 1} of ${totalParts}: ${Math.round(meta.percent)}%`;
           });
           const url = URL.createObjectURL(content);
           const fileName = totalParts > 1 ? `${cleanName}_${tag}_Part${p + 1}of${totalParts}.zip` : `${cleanName}_${tag}.zip`;
 
-          status.innerHTML = `<div>Part ${p + 1} of ${totalParts} Ready</div>`;
+          status.innerHTML = `<div style="font-size:19px;">Part ${p + 1} of ${totalParts} Ready</div><div style="font-size:13px; color:#8e8e93;">${sliceMeta.length} items (~${Math.max(1, Math.round(content.size / 1048576))} MB)</div>`;
           const dlBtn = document.createElement('button');
           dlBtn.className = 'btn';
-          dlBtn.style.cssText = 'padding:14px 22px; font-size:16px;';
+          dlBtn.style.cssText = 'padding:15px 24px; font-size:16px;';
           dlBtn.textContent = `⬇ Download Part ${p + 1} of ${totalParts}`;
-          dlBtn.onclick = async () => {
+          dlBtn.onclick = () => {
             const a = document.createElement('a');
             a.href = url;
             a.download = fileName;
             document.body.appendChild(a);
             a.click();
             a.remove();
-            for (const m of sliceMeta) {
-              await new Promise(r => {
-                const wt = db.transaction('videos', 'readwrite');
-                const st = wt.objectStore('videos');
-                st.get(m.id).onsuccess = ev => {
-                  const v = ev.target.result;
-                  if (v) { v.backedUp = true; st.put(v); }
-                };
-                wt.oncomplete = r;
-              });
-            }
-            setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+            const wt = db.transaction('videos', 'readwrite');
+            const st = wt.objectStore('videos');
+            sliceMeta.forEach(m => {
+              st.get(m.id).onsuccess = ev => {
+                const v = ev.target.result;
+                if (v) { v.backedUp = true; st.put(v); }
+              };
+            });
+
+            setTimeout(() => URL.revokeObjectURL(url), 15000);
             status.remove();
-            renderFolders();
             p++;
-            if (p < totalParts) buildNextPart();
+            if (p < totalParts) setTimeout(buildNextPart, 400);
+            else renderFolders();
           };
           const cancelBtn = document.createElement('button');
           cancelBtn.className = 'btn btn-gray';
-          cancelBtn.textContent = 'Stop After This';
+          cancelBtn.textContent = 'Stop Here';
           cancelBtn.onclick = () => { URL.revokeObjectURL(url); status.remove(); renderFolders(); };
           status.appendChild(dlBtn);
           status.appendChild(cancelBtn);
