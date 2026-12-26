@@ -142,8 +142,9 @@
   }
 
   function forceRefreshApp() {
-    window.location.href = window.location.pathname + '?v=' + Date.now();
-  }
+  window.location.href = window.location.pathname;
+}
+
   function createFolder() {
     const name = prompt('Enter folder name:');
     if (!name || !name.trim() || name.trim() === '__FAVORITES__') return;
