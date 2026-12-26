@@ -35,6 +35,8 @@
   .thumb-badge { position: absolute; bottom: 5px; right: 6px; background: rgba(0,0,0,0.65); padding: 2px 6px; border-radius: 6px; font-size: 11px; font-weight: 600; }
   .fav-dot { position: absolute; top: 5px; left: 6px; font-size: 12px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); }
   .reorder-active { transform: scale(0.95); }
+</style>
+<style>
   #scroll-fab { display: none; position: fixed; bottom: calc(env(safe-area-inset-bottom, 16px) + 18px); right: 18px; width: 44px; height: 44px; border-radius: 50%; background: rgba(44,44,46,0.88); backdrop-filter: blur(10px); color: #fff; border: 1px solid rgba(255,255,255,0.15); font-size: 18px; font-weight: 700; z-index: 90; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
   #sheet-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 300; align-items: flex-end; justify-content: center; }
   #sheet-box { width: 100%; max-width: 500px; background: #1c1c1e; border-radius: 20px 20px 0 0; padding: 18px 16px calc(env(safe-area-inset-bottom, 16px) + 16px); display: flex; flex-direction: column; gap: 10px; }
@@ -69,12 +71,12 @@
   <input type="file" id="picker" multiple accept="video/*,image/*">
   <input type="file" id="zip-picker" accept=".zip,application/zip">
 </div>
-
 <div id="grid-view" class="screen">
   <div class="header"></div>
   <div id="thumb-grid"></div>
   <button id="scroll-fab" onclick="handleScrollFab()">⬇</button>
 </div>
+
 <div id="sheet-backdrop" onclick="closeSheet()">
   <div id="sheet-box" onclick="event.stopPropagation()">
     <div id="sheet-title">Options</div>
@@ -122,7 +124,6 @@
     }
   };
   req.onsuccess = e => { db = e.target.result; renderFolders(); };
-
   function openSheet(title, buttons) {
     document.getElementById('sheet-title').textContent = title;
     const box = document.getElementById('sheet-actions');
@@ -142,8 +143,8 @@
   }
 
   function forceRefreshApp() {
-  window.location.href = window.location.pathname;
-}
+    window.location.href = window.location.pathname;
+  }
 
   function createFolder() {
     const name = prompt('Enter folder name:');
@@ -173,7 +174,6 @@
       img.src = url;
     });
   }
-
   function captureFrame(blob) {
     if (blob.type && blob.type.startsWith('image/')) return capturePhotoThumb(blob);
     return new Promise((resolve) => {
@@ -202,7 +202,7 @@
             c.getContext('2d').drawImage(v, (240 - vw * s) / 2, (240 - vh * s) / 2, vw * s, vh * s);
             let dur = '';
             if (v.duration && isFinite(v.duration)) {
-              dur = `${Math.floor(v.duration / 60)}:${Math.floor(v.duration % 60).toString().padStart(2, '0')}`;
+              dur = Math.floor(v.duration / 60) + ':' + Math.floor(v.duration % 60).toString().padStart(2, '0');
             }
             finish(c.toDataURL('image/jpeg', 0.7), dur);
           }, 120);
@@ -210,6 +210,7 @@
       };
     });
   }
+
   async function importFileObjects(fileObjs, folderName, isFromBackup = false) {
     const status = document.createElement('div');
     status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; z-index:999; font-size:18px; font-weight:600; text-align:center; padding:20px;';
@@ -220,20 +221,20 @@
       const tx = db.transaction('videos', 'readonly');
       tx.objectStore('videos').index('folder').getAll(IDBKeyRange.only(folderName)).onsuccess = e => res(e.target.result);
     });
-    const seen = new Set(existing.map(x => `${x.name}_${x.blob?.size || 0}`));
+    const seen = new Set(existing.map(x => x.name + '_' + (x.blob?.size || 0)));
     const uniqueFiles = [];
     for (const f of fileObjs) {
-      const key = `${f.name}_${f.blob?.size || 0}`;
+      const key = f.name + '_' + (f.blob?.size || 0);
       if (!seen.has(key)) { seen.add(key); uniqueFiles.push(f); }
     }
     const skipped = fileObjs.length - uniqueFiles.length;
     if (!uniqueFiles.length) {
       status.remove();
-      alert(`All ${skipped} selected item(s) are already in "${folderName}"!`);
+      alert('All ' + skipped + ' selected item(s) are already in "' + folderName + '"!');
       return;
     }
 
-    status.textContent = `Saving ${uniqueFiles.length} new items...`;
+    status.textContent = 'Saving ' + uniqueFiles.length + ' new items...';
     let nextOrd = existing.length ? Math.max(...existing.map(x => x.ord ?? x.id)) + 1 : Date.now();
     for (let i = 0; i < uniqueFiles.length; i++) {
       let thumb = '', dur = '';
@@ -248,11 +249,10 @@
       });
     }
     status.remove();
-    if (skipped > 0) alert(`Added ${uniqueFiles.length} new item(s) and skipped ${skipped} duplicate(s).`);
+    if (skipped > 0) alert('Added ' + uniqueFiles.length + ' new item(s) and skipped ' + skipped + ' duplicate(s).');
     renderFolders();
     if (document.getElementById('grid-view').style.display === 'flex') openFolder(folderName);
   }
-
   document.getElementById('picker').addEventListener('change', async (e) => {
     const files = Array.from(e.target.files).filter(f => f.type.startsWith('video/') || f.type.startsWith('image/'));
     if (!files.length) return;
@@ -274,13 +274,14 @@
     const extracted = [];
     for (const z of entries) {
       const ext = z.name.split('.').pop().toLowerCase();
-      const mime = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext) ? `image/${ext === 'jpg' ? 'jpeg' : ext}` : 'video/mp4';
+      const mime = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext) ? ('image/' + (ext === 'jpg' ? 'jpeg' : ext)) : 'video/mp4';
       const rawBlob = await z.async('blob');
       extracted.push({ name: z.name.split('/').pop(), type: mime, blob: new Blob([rawBlob], { type: mime }) });
     }
     if (extracted.length) await importFileObjects(extracted, folderName.trim(), true);
     e.target.value = '';
   });
+
   function renderFolders() {
     const tx = db.transaction('videos', 'readonly');
     tx.objectStore('videos').getAll().onsuccess = e => {
@@ -297,7 +298,7 @@
       if (favs.length) {
         const favCard = document.createElement('div');
         favCard.className = 'folder-card fav-card';
-        favCard.innerHTML = `<div class="folder-cover" onclick="openFolder('__FAVORITES__')">❤️</div><div class="folder-info" onclick="openFolder('__FAVORITES__')"><div class="folder-name">Favorites</div><div class="folder-count">${favs.length} hearted items</div></div>`;
+        favCard.innerHTML = '<div class="folder-cover" onclick="openFolder(\'__FAVORITES__\')">❤️</div><div class="folder-info" onclick="openFolder(\'__FAVORITES__\')"><div class="folder-name">Favorites</div><div class="folder-count">' + favs.length + ' hearted items</div></div>';
         list.appendChild(favCard);
       }
 
@@ -313,14 +314,13 @@
         const safe = name.replace(/'/g, "\\'");
         const card = document.createElement('div');
         card.className = 'folder-card';
-        const imgTag = cover ? `<img class="folder-cover" src="${cover}" onclick="openFolder('${safe}')">` : `<div class="folder-cover" onclick="openFolder('${safe}')"></div>`;
-        const subText = newCount > 0 ? `${items.length} items (${newCount} new)` : `${items.length} items`;
-        card.innerHTML = `${imgTag}<div class="folder-info" onclick="openFolder('${safe}')"><div class="folder-name">${name}</div><div class="folder-count">${subText}</div></div><button class="gear-btn" onclick="openFolderMenu('${safe}')">⚙️</button>`;
+        const imgTag = cover ? '<img class="folder-cover" src="' + cover + '" onclick="openFolder(\'' + safe + '\')">' : '<div class="folder-cover" onclick="openFolder(\'' + safe + '\')"></div>';
+        const subText = newCount > 0 ? (items.length + ' items (' + newCount + ' new)') : (items.length + ' items');
+        card.innerHTML = imgTag + '<div class="folder-info" onclick="openFolder(\'' + safe + '\')"><div class="folder-name">' + name + '</div><div class="folder-count">' + subText + '</div></div><button class="gear-btn" onclick="openFolderMenu(\'' + safe + '\')">⚙️</button>';
         list.appendChild(card);
       });
     };
   }
-
   function openFolderMenu(name) {
     openSheet(name, [
       { label: 'Backup New Items Only', action: () => exportFolderZip(name, true) },
@@ -361,6 +361,7 @@
     };
     tx.oncomplete = () => renderFolders();
   }
+
   function exportFolderZip(name, onlyNew) {
     if (typeof JSZip === 'undefined') { alert('Connect to internet once to load the ZIP tool.'); return; }
     const tx = db.transaction('videos', 'readonly');
@@ -411,7 +412,7 @@
         const sliceMeta = chunks[p];
         const status = document.createElement('div');
         status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.92); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:999; font-size:17px; font-weight:600; text-align:center; padding:24px; gap:16px;';
-        status.textContent = `Bundling Part ${p + 1} of ${totalParts} (${sliceMeta.length} items)...`;
+        status.textContent = 'Bundling Part ' + (p + 1) + ' of ' + totalParts + ' (' + sliceMeta.length + ' items)...';
         document.body.appendChild(status);
         try {
           const zip = new JSZip();
@@ -424,19 +425,19 @@
             itemCounter++;
             const ext = (item.name && item.name.includes('.')) ? item.name.split('.').pop() : (isImg(item) ? 'jpg' : 'mp4');
             const pad = String(itemCounter).padStart(3, '0');
-            zip.file(`${pad}_${item.name || ('item.' + ext)}`, item.blob);
+            zip.file(pad + '_' + (item.name || ('item.' + ext)), item.blob);
           }
           const content = await zip.generateAsync({ type: 'blob', compression: 'STORE' }, meta => {
-            status.textContent = `Part ${p + 1} of ${totalParts}: ${Math.round(meta.percent)}%`;
+            status.textContent = 'Part ' + (p + 1) + ' of ' + totalParts + ': ' + Math.round(meta.percent) + '%';
           });
           const url = URL.createObjectURL(content);
-          const fileName = totalParts > 1 ? `${cleanName}_${tag}_Part${p + 1}of${totalParts}.zip` : `${cleanName}_${tag}.zip`;
+          const fileName = totalParts > 1 ? (cleanName + '_' + tag + '_Part' + (p + 1) + 'of' + totalParts + '.zip') : (cleanName + '_' + tag + '.zip');
 
-          status.innerHTML = `<div style="font-size:19px;">Part ${p + 1} of ${totalParts} Ready</div><div style="font-size:13px; color:#8e8e93;">${sliceMeta.length} items (~${Math.max(1, Math.round(content.size / 1048576))} MB)</div>`;
+          status.innerHTML = '<div style="font-size:19px;">Part ' + (p + 1) + ' of ' + totalParts + ' Ready</div><div style="font-size:13px; color:#8e8e93;">' + sliceMeta.length + ' items (~' + Math.max(1, Math.round(content.size / 1048576)) + ' MB)</div>';
           const dlBtn = document.createElement('button');
           dlBtn.className = 'btn';
           dlBtn.style.cssText = 'padding:15px 24px; font-size:16px;';
-          dlBtn.textContent = `⬇ Download Part ${p + 1} of ${totalParts}`;
+          dlBtn.textContent = '⬇ Download Part ' + (p + 1) + ' of ' + totalParts;
           dlBtn.onclick = () => {
             const a = document.createElement('a');
             a.href = url;
@@ -478,7 +479,7 @@
   function addMore(name) { activeFolder = name; document.getElementById('picker').click(); }
 
   function deleteFolder(name) {
-    if (!confirm(`Delete "${name}" and all its items from this player?`)) return;
+    if (!confirm('Delete "' + name + '" and all its items from this player?')) return;
     const tx = db.transaction('videos', 'readwrite');
     tx.objectStore('videos').index('folder').openCursor(IDBKeyRange.only(name)).onsuccess = e => {
       const cursor = e.target.result;
@@ -533,6 +534,7 @@
       resetAndRenderGrid();
     };
   }
+
   function openGridMenu() {
     const isFav = activeFolder === '__FAVORITES__';
     const hasMissing = currentList.some(item => !item.thumb);
@@ -547,17 +549,16 @@
     if (hasMissing) items.push({ label: 'Fix Missing Previews', action: () => repairMissingThumbs() });
     openSheet(isFav ? 'Favorites Options' : activeFolder, items);
   }
-
   function removeFolderDuplicates() {
     const seen = new Set();
     const dupIds = [];
     currentList.forEach(item => {
-      const key = `${item.name}_${item.blob?.size || 0}`;
+      const key = item.name + '_' + (item.blob?.size || 0);
       if (seen.has(key)) dupIds.push(item.id);
       else seen.add(key);
     });
     if (!dupIds.length) { alert('No duplicates found in this folder!'); return; }
-    if (!confirm(`Remove ${dupIds.length} duplicate item(s) from "${activeFolder}"?`)) return;
+    if (!confirm('Remove ' + dupIds.length + ' duplicate item(s) from "' + activeFolder + '"?')) return;
     const tx = db.transaction('videos', 'readwrite');
     const store = tx.objectStore('videos');
     dupIds.forEach(id => store.delete(id));
@@ -581,7 +582,7 @@
 
   function moveSelectedToFolder() {
     if (!selectedIds.size) return;
-    const dest = prompt(`Move ${selectedIds.size} item(s) to which folder? (Type an existing or new folder name):`);
+    const dest = prompt('Move ' + selectedIds.size + ' item(s) to which folder? (Type an existing or new folder name):');
     if (!dest || !dest.trim() || dest.trim() === activeFolder) return;
     const targetFolder = dest.trim();
     const tx = db.transaction('videos', 'readwrite');
@@ -602,7 +603,7 @@
     status.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; z-index:999; font-size:18px; font-weight:600;';
     document.body.appendChild(status);
     for (let i = 0; i < missing.length; i++) {
-      status.textContent = `Fixing preview ${i + 1} / ${missing.length}...`;
+      status.textContent = 'Fixing preview ' + (i + 1) + ' / ' + missing.length + '...';
       const { thumb, dur } = await captureFrame(missing[i].blob);
       if (thumb) {
         missing[i].thumb = thumb; missing[i].dur = dur;
@@ -616,22 +617,22 @@
     status.remove();
     openFolder(activeFolder);
   }
+
   function updateGridHeader() {
     const hdr = document.querySelector('#grid-view .header');
     const isFav = activeFolder === '__FAVORITES__';
     if (mode === 'select') {
-      const moveBtn = isFav ? '' : `<button class="btn" onclick="moveSelectedToFolder()">Move</button>`;
-      hdr.innerHTML = `<button class="btn btn-gray" onclick="setMode('view')">Cancel</button><h3 style="flex:1; text-align:center; font-size:14px;">${selectedIds.size} Sel</h3><div style="display:flex; gap:6px;">${moveBtn}<button class="btn btn-red" style="padding:9px 12px; font-size:13px;" onclick="deleteSelected()">Del</button></div>`;
+      const moveBtn = isFav ? '' : '<button class="btn" onclick="moveSelectedToFolder()">Move</button>';
+      hdr.innerHTML = '<button class="btn btn-gray" onclick="setMode(\'view\')">Cancel</button><h3 style="flex:1; text-align:center; font-size:14px;">' + selectedIds.size + ' Sel</h3><div style="display:flex; gap:6px;">' + moveBtn + '<button class="btn btn-red" style="padding:9px 12px; font-size:13px;" onclick="deleteSelected()">Del</button></div>';
     } else if (mode === 'reorder') {
       const tip = moveFromIdx === null ? 'Tap item to move' : 'Tap destination';
-      hdr.innerHTML = `<div style="width:55px;"></div><h3 style="flex:1; text-align:center; font-size:14px; color:#0a84ff;">${tip}</h3><button class="btn" onclick="setMode('view')">Done</button>`;
+      hdr.innerHTML = '<div style="width:55px;"></div><h3 style="flex:1; text-align:center; font-size:14px; color:#0a84ff;">' + tip + '</h3><button class="btn" onclick="setMode(\'view\')">Done</button>';
     } else {
       const title = isFav ? 'Favorites' : activeFolder;
-      const addBtn = isFav ? '' : `<button class="btn" style="padding:8px 11px; font-size:13px;" onclick="addMore(activeFolder)">+ Add</button>`;
-      hdr.innerHTML = `<button class="btn btn-gray" style="padding:8px 11px; font-size:13px;" onclick="backToFolders()">‹ Back</button><h3 style="flex:1; text-align:center; font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${title}</h3><div style="display:flex; gap:6px; align-items:center;">${addBtn}<button class="gear-btn" style="width:34px; height:34px; font-size:16px;" onclick="openGridMenu()">•••</button></div>`;
+      const addBtn = isFav ? '' : '<button class="btn" style="padding:8px 11px; font-size:13px;" onclick="addMore(activeFolder)">+ Add</button>';
+      hdr.innerHTML = '<button class="btn btn-gray" style="padding:8px 11px; font-size:13px;" onclick="backToFolders()">‹ Back</button><h3 style="flex:1; text-align:center; font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + title + '</h3><div style="display:flex; gap:6px; align-items:center;">' + addBtn + '<button class="gear-btn" style="width:34px; height:34px; font-size:16px;" onclick="openGridMenu()">•••</button></div>';
     }
   }
-
   function setMode(m) { mode = m; selectedIds.clear(); moveFromIdx = null; updateGridHeader(); resetAndRenderGrid(); }
 
   function saveOrder() {
@@ -645,7 +646,7 @@
   }
 
   function deleteSelected() {
-    if (!selectedIds.size || !confirm(`Delete ${selectedIds.size} selected item(s)?`)) return;
+    if (!selectedIds.size || !confirm('Delete ' + selectedIds.size + ' selected item(s)?')) return;
     const tx = db.transaction('videos', 'readwrite');
     const store = tx.objectStore('videos');
     selectedIds.forEach(id => store.delete(id));
@@ -679,6 +680,7 @@
     appendGridBatch(45);
     updateScrollFab();
   }
+
   function appendGridBatch(batchSize) {
     const grid = document.getElementById('thumb-grid');
     const end = Math.min(renderedCount + batchSize, currentList.length);
@@ -808,9 +810,9 @@
 
   function updatePlayerBadges() {
     const len = currentList.length;
-    document.getElementById('counter').textContent = `${idx + 1} / ${len}`;
+    document.getElementById('counter').textContent = (idx + 1) + ' / ' + len;
     document.getElementById('fav-btn').textContent = currentList[idx]?.fav ? '❤️' : '🤍';
-    document.getElementById('speed-btn').textContent = `${speeds[speedIdx]}x`;
+    document.getElementById('speed-btn').textContent = speeds[speedIdx] + 'x';
   }
 
   function loadSlots() {
@@ -874,7 +876,7 @@
   function cycleSpeed() {
     speedIdx = (speedIdx + 1) % speeds.length;
     const rate = speeds[speedIdx];
-    document.getElementById('speed-btn').textContent = `${rate}x`;
+    document.getElementById('speed-btn').textContent = rate + 'x';
     const centerVid = getCurrSlide().querySelector('video');
     if (centerVid) centerVid.playbackRate = rate;
   }
@@ -892,7 +894,7 @@
     const a = document.createElement('a');
     const url = URL.createObjectURL(item.blob);
     a.href = url;
-    a.download = item.name || `vault_item_${idx + 1}.${ext}`;
+    a.download = item.name || ('vault_item_' + (idx + 1) + '.' + ext);
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -928,7 +930,7 @@
       incomingSlide.querySelector('video').play().catch(() => {});
     }
     track.style.transition = 'transform 0.25s cubic-bezier(0.25, 1, 0.5, 1)';
-    track.style.transform = `translate3d(${targetVW}vw, 0, 0)`;
+    track.style.transform = 'translate3d(' + targetVW + 'vw, 0, 0)';
     setTimeout(() => {
       idx = targetIdx;
       shiftSlots(dir);
@@ -970,7 +972,7 @@
     if (e.touches.length === 2 && isImg(currentList[idx]) && pinchStartDist > 0) {
       imgScale = Math.max(1, Math.min(4, baseScale * (getDist(e.touches) / pinchStartDist)));
       const im = getCurrSlide().querySelector('img');
-      if (im) im.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${imgScale})`;
+      if (im) im.style.transform = 'translate3d(' + panX + 'px, ' + panY + 'px, 0) scale(' + imgScale + ')';
       return;
     }
     if (!dragging) return;
@@ -981,18 +983,18 @@
       panX = lastPanX + curX;
       panY = lastPanY + curY;
       const im = getCurrSlide().querySelector('img');
-      if (im) im.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${imgScale})`;
+      if (im) im.style.transform = 'translate3d(' + panX + 'px, ' + panY + 'px, 0) scale(' + imgScale + ')';
       return;
     }
     if (!lockAxis && (Math.abs(curX) > 8 || Math.abs(curY) > 8)) {
       lockAxis = Math.abs(curX) >= Math.abs(curY) ? 'x' : 'y';
     }
     if (lockAxis === 'x') {
-      track.style.transform = `translate3d(calc(-100vw + ${curX}px), 0, 0)`;
+      track.style.transform = 'translate3d(calc(-100vw + ' + curX + 'px), 0, 0)';
     } else if (lockAxis === 'y' && curY > 0) {
       const scale = Math.max(0.85, 1 - curY / 1100);
-      track.style.transform = `translate3d(-100vw, ${curY}px, 0) scale(${scale})`;
-      track.style.opacity = `${Math.max(0.4, 1 - curY / 500)}`;
+      track.style.transform = 'translate3d(-100vw, ' + curY + 'px, 0) scale(' + scale + ')';
+      track.style.opacity = String(Math.max(0.4, 1 - curY / 500));
     }
   }, { passive: true });
 
@@ -1007,12 +1009,12 @@
     } else if (lockAxis === 'y' && curY > 100) {
       animating = true;
       track.style.transition = 'transform 0.22s ease-out, opacity 0.22s ease-out';
-      track.style.transform = `translate3d(-100vw, ${window.innerHeight}px, 0) scale(0.85)`;
+      track.style.transform = 'translate3d(-100vw, ' + window.innerHeight + 'px, 0) scale(0.85)';
       track.style.opacity = '0';
       setTimeout(() => { animating = false; closePlayer(); }, 220);
     } else {
       track.style.transition = 'transform 0.25s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.2s ease-out';
-      track.style.transform = `translate3d(-100vw, 0, 0) scale(1)';
+      track.style.transform = 'translate3d(-100vw, 0, 0) scale(1)';
       track.style.opacity = '1';
     }
   }, { passive: true });
